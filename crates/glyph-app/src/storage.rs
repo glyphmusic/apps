@@ -153,6 +153,10 @@ fn start_downloads(core: &Arc<Core>, tracks: Vec<Track>, auto: bool, silent: boo
         tracks.iter().for_each(skip);
         return;
     };
+    if !b.can_download() {
+        tracks.iter().for_each(skip);
+        return;
+    }
     let mut jobs: Vec<(Track, Arc<DownloadToken>)> = Vec::new();
     let mut skipped: Vec<Track> = Vec::new();
     {

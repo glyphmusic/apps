@@ -796,6 +796,13 @@ impl Backend {
             let source = PlaybackSource::Stream { provider, url: path.to_string_lossy().into_owned(), mime };
             return Ok(Some(Resolved { track: track.clone(), source, confidence: 1.0 }));
         }
+        // Disk and prefetch entries may contain authenticated YouTube audio
+        // from before sign-out. Explicitly saved files above remain available.
+        if self.account().is_none() {
+            if connectivity::platform_online() == Some(false) { return Ok(None); }
+            let (inner, track) = (self.cur(), track.clone());
+            return self.spawn(async move { inner.resolve(&track).await }).await?;
+        }
         // Spatial audio on and the song has a real multichannel version.
         if let Some(r) = self.spatial_source(track).await {
             return Ok(Some(r));
@@ -857,6 +864,11 @@ impl Backend {
             let mime = Some(downloads::mime_of(&path).to_string());
             let source = PlaybackSource::Stream { provider, url: path.to_string_lossy().into_owned(), mime };
             return Ok(Some(Resolved { track: track.clone(), source, confidence: 1.0 }));
+        }
+        if self.account().is_none() {
+            if connectivity::platform_online() == Some(false) { return Err(anyhow::anyhow!("offline")); }
+            let (inner, track) = (self.cur(), track.clone());
+            return self.spawn(async move { inner.resolve_with_opts(&track, true).await }).await?;
         }
         let pinned = self.cur().resolver.pinned_override(track);
         let yt_cache = match &pinned {
@@ -976,6 +988,7 @@ impl Backend {
 
     /// [`Self::warm`] for up to `n` songs.
     fn warm_n(&self, tracks: Vec<Track>, n: usize) {
+        if self.account().is_none() { return; }
         let Some(rt) = self.rt.as_ref() else { return };
         for t in tracks.into_iter().filter(|t| self.local_file(t).is_none()).take(n) {
             let key = dedupe::track_key(&t);
@@ -1020,6 +1033,7 @@ impl Backend {
     /// Resolves and prewarms one track's audio start, returning `true` when a
     /// playable source is ready (or already cached on disk/memory).
     pub async fn warm_one(&self, track: &Track) -> bool {
+        if self.account().is_none() { return self.local_file(track).is_some(); }
         if self.local_file(track).is_some() || stream_cached(track).is_some() {
             return true;
         }
@@ -1119,6 +1133,7 @@ impl Backend {
     /// up again, so it plays from here. `false` when it cannot (not the
     /// official server, or no YouTube on this device).
     pub fn youtube_here_instead(&self) -> bool {
+        if self.account().is_none() { return false; }
         let inner = self.cur();
         let Some(server) = inner.live_server() else { return false };
         let here = inner.config.providers.enabled.contains(&glyph_protocol::ProviderId::YouTube)
@@ -1338,7 +1353,7 @@ impl Backend {
                 .youtube
                 .as_ref()
                 .and_then(|y| y.local())
-                .filter(|_| online && inner.config.providers.enabled.contains(&ProviderId::YouTube))
+                .filter(|_| online && inner.signed_in() && inner.config.providers.enabled.contains(&ProviderId::YouTube))
                 .cloned();
             let video = provider::id_at(ProviderId::YouTube, &t)
                 .map(str::to_string)

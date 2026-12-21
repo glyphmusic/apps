@@ -636,7 +636,11 @@ impl Resolver {
 
     /// The track already knows an id at a full source.
     pub async fn resolve_known(&self, track: &Track) -> Option<Resolved> {
-        for p in self.full_order() {
+        self.known_source(track, self.full_order()).await
+    }
+
+    pub(super) async fn known_source(&self, track: &Track, order: Vec<ProviderId>) -> Option<Resolved> {
+        for p in order {
             if self.cooldowns.is_cooling(p) {
                 continue;
             }
@@ -682,7 +686,7 @@ impl Resolver {
     }
 
     /// True if `p` can play full songs on its own (not metadata- or preview-only).
-    fn is_full_source_id(p: ProviderId) -> bool {
+    pub(super) fn is_full_source_id(p: ProviderId) -> bool {
         matches!(
             p,
             ProviderId::YouTube
@@ -880,7 +884,10 @@ impl Resolver {
 
     /// Searches "Artist - Title" at the full sources and takes the best match.
     pub async fn resolve_by_search(&self, track: &Track) -> Option<Resolved> {
-        let order = self.full_order();
+        self.search_sources(track, self.full_order()).await
+    }
+
+    pub(super) async fn search_sources(&self, track: &Track, order: Vec<ProviderId>) -> Option<Resolved> {
         if order.is_empty() {
             return None;
         }

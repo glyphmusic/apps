@@ -79,6 +79,15 @@ pub fn setup(core: &Arc<controller::Core>) {
         let cfg = core.st().config.clone();
         settings::apply_to_player(core, &cfg);
     }
+    let weak = Arc::downgrade(core);
+    glyph_audio::embed::set_page_opener(Arc::new(move |request| {
+        use glyph_audio::embed::PageRequest;
+        let Some(core) = weak.upgrade() else { return };
+        match request {
+            PageRequest::Open(url) => core.emit("embed", serde_json::json!({ "url": url, "visible": true })),
+            PageRequest::Visible(visible) => core.emit("embed", serde_json::json!({ "visible": visible })),
+        }
+    }));
     core.start_backend();
     core.spawn_pump();
     account::setup(core);

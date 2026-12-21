@@ -43,16 +43,21 @@ fn session() -> &'static Mutex<Option<Live>> {
 
 #[cfg(test)]
 pub(crate) fn with_test_access<T>(base: &str, token: &str, f: impl FnOnce() -> T) -> T {
+    let _guard = test_access(base, token);
+    f()
+}
+
+#[cfg(test)]
+pub(crate) fn test_access(base: &str, token: &str) -> impl Drop {
     struct Restore(Option<Live>);
     impl Drop for Restore {
         fn drop(&mut self) { *session().lock().unwrap() = self.0.take(); }
     }
     let stored = Stored { server: base.into(), device_id: "header-test".into(),
         account: Account { id: "header-test".into(), handle: "header_test".into(), device_limit: 5, created_at: 0, has_password: false } };
-    let _restore = Restore(session().lock().unwrap().replace(Live {
+    Restore(session().lock().unwrap().replace(Live {
         stored, access: Some((token.into(), Instant::now() + Duration::from_secs(60))), refresh: None,
-    }));
-    f()
+    }))
 }
 
 fn sync_state() -> &'static Mutex<Option<SyncState>> {
@@ -771,6 +776,10 @@ pub(crate) async fn optional_access(client: &ServerClient) -> Option<String> {
     // Metadata must not queue behind a slow account refresh. Account calls
     // refresh the session independently; anonymous metadata remains usable.
     cached_access(client.base_url())
+}
+
+pub(crate) fn signed_in(base: &str) -> bool {
+    session().lock().unwrap().as_ref().is_some_and(|s| s.stored.server == base)
 }
 
 pub(crate) fn cached_access(base: &str) -> Option<String> {

@@ -158,7 +158,7 @@
           submenu: "private",
           run: () => { app.controlMenu = { menu: "private", x: anchor.x, y: anchor.y }; },
         });
-        if (videoBeta.on && app.player.current) {
+        if (app.account && videoBeta.on && app.player.current) {
           choice("tv", t("np.mode.video"), app.videoMode, () => {
             if (app.view === "now_playing" && app.videoMode) { app.videoMode = false; }
             else { app.zen = false; app.lyricsOnly = false; app.videoMode = true; app.navigate("now_playing"); }
@@ -232,7 +232,7 @@
         // Download button, right-click / long press: this device or another
         // device of the account (offline ones get it once they are back).
         const songs = m.tracks ?? [];
-        if (!songs.length) break;
+        if (!app.canDownload || !songs.length) break;
         out.push({ kind: "caption", text: songs.length === 1 ? t("dl_device.title") : tf("dl_device.title_n", { n: songs.length }) });
         plain(thisIcon(), thisName(), () => app.download(songs));
         for (const d of app.downloadDevices as DeviceX[])

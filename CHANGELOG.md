@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Guests hear full songs from enabled providers first. When no match is available, Glyph uses the visible YouTube player. Music downloads through a Glyph server require sign-in.
 - r-dlp is no longer compiled into Glyph releases. The default extractor can be downloaded optionally from Settings > Playback > Sources with a checksum and signature check. yt-dlp remains optional as well.
 
 ## 0.20.7 - 2026-12-21

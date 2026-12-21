@@ -475,7 +475,7 @@
   {#if !onWeb() && !isDownloading(song)}
     {#if app.isDownloaded(song)}
       <MenuItem icon="trash-2" label={t("ctx.remove_download")} danger onenter={() => (moreSub = null)} onclick={run(() => removeDownloads([song]))} />
-    {:else}
+    {:else if app.canDownload}
       <MenuItem icon="download" label={t("ctx.download")} onenter={() => (moreSub = null)} onclick={run(() => app.download([song]))} />
     {/if}
     {#if app.downloadDevices.length}
@@ -488,7 +488,7 @@
       {/if}
     {/if}
   {/if}
-  {#if videoBeta.on && !(compact && m.nowPlaying && app.videoMode)}
+  {#if app.account && videoBeta.on && !(compact && m.nowPlaying && app.videoMode)}
     <MenuItem icon="tv" label={t("ctx.watch_video")} onenter={() => (moreSub = null)} onclick={() => openVideo(song)} />
   {/if}
   <Sep />
@@ -508,9 +508,9 @@
     {#if !onWeb()}
       {#if allDl}
         <MenuItem icon="trash-2" label={t("ctx.remove_downloads")} danger onenter={() => (moreSub = null)} onclick={run(() => removeDownloads(songs))} />
-      {:else if !allDlOrBusy}
+      {:else if app.canDownload && !allDlOrBusy}
         <MenuItem icon="download" label={t("ctx.download_all")} onenter={() => (moreSub = null)} onclick={run(() => app.download(songs))} />
-      {:else}
+      {:else if allDlOrBusy}
         <MenuItem icon="x" label={t("ctx.cancel_downloads")} danger onenter={() => (moreSub = null)} onclick={run(() => app.cancelDownloads(songs))} />
       {/if}
     {/if}
@@ -778,7 +778,7 @@
         {#if isLyricsOnly}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
       </button>
     {/if}
-    {#if videoBeta.on}
+    {#if app.account && videoBeta.on}
       <button class="sort-row" class:on={isVideo} role="menuitemradio" aria-checked={isVideo} onpointerenter={closesSub}
         onclick={run(() => { app.zen = false; app.lyricsOnly = false; app.videoMode = true; ensureNowPlaying(); })}>
         <Icon name="tv" size={compact ? 18 : 15} color={isVideo ? "var(--accent)" : "rgba(255,255,255,.7)"} />

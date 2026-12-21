@@ -112,11 +112,23 @@ impl Inner {
         self.server.as_ref().filter(|s| !crate::outage::is_official(s.base_url()) || !crate::outage::switched())
     }
 
+    pub(super) fn signed_in(&self) -> bool {
+        self.server.as_ref().is_some_and(|s| account::signed_in(s.base_url()))
+    }
+
+    async fn media_session(&self) -> bool {
+        if let Some(server) = self.live_server().filter(|_| self.signed_in()) {
+            account::renew_media_access(server, false).await;
+        }
+        self.signed_in()
+    }
+
     /// YouTube runs on this device: chosen in settings, or for now because
     /// status.glyph.my reports the Companion down or the server answered a
     /// YouTube call with 403 (official server only, and only when yt-dlp is
     /// ready here).
     pub(super) fn youtube_local(&self) -> bool {
+        if !self.signed_in() { return false; }
         self.config.providers.youtube_mode == config::YouTubeMode::Local
             || (crate::outage::companion_out()
                 && self.server.as_ref().is_some_and(|s| crate::outage::is_official(s.base_url()))
@@ -125,7 +137,7 @@ impl Inner {
 
     /// YouTube is enabled and yt-dlp runs on this machine.
     pub(super) fn local_youtube_on(&self) -> bool {
-        (self.youtube_local() || self.live_server().is_none())
+        self.signed_in() && (self.youtube_local() || self.live_server().is_none())
             && self.providers.youtube.as_ref().is_some_and(|y| y.local().is_some())
     }
 
@@ -239,6 +251,7 @@ impl Inner {
     /// (Settings > Playback) asks again with other wordings and waits a
     /// little between the tries.
     pub(super) async fn local_youtube(&self, t: &Track, hint: Option<&str>) -> Option<Resolved> {
+        if !self.signed_in() { return None; }
         let first = self.local_youtube_match(t, hint).await;
         self.local_youtube_from(t, first).await
     }
@@ -250,6 +263,7 @@ impl Inner {
     /// works after the user installs it. Not when the server is down:
     /// server mode sends nothing directly then.
     async fn rescue_on_this_computer(&self, t: &Track, hint: Option<&str>) -> Option<Resolved> {
+        if !self.signed_in() { return None; }
         // Local mode already tried here; YouTube switched off stays off.
         if self.local_youtube_on() || !self.config.providers.enabled.contains(&ProviderId::YouTube) {
             return None;
@@ -491,6 +505,68 @@ impl Inner {
         self.resolve_with_opts(t, false).await
     }
 
+    fn embed(track: Track, id: &str, confidence: f32) -> Option<Resolved> {
+        ytdlp::valid_video_id(id).then(|| Resolved {
+            track, confidence,
+            source: PlaybackSource::Embed { provider: ProviderId::YouTube, embed_id: id.into() },
+        })
+    }
+
+    async fn resolve_guest(&self, t: &Track, queue_check: bool) -> Result<Option<Resolved>> {
+        let enabled = &self.config.providers.enabled;
+        let mut order = Vec::new();
+        for p in self.resolver.priority().iter().chain(enabled) {
+            if *p != ProviderId::YouTube && Resolver::is_full_source_id(*p) && enabled.contains(p) && !order.contains(p) {
+                order.push(*p);
+            }
+        }
+        let youtube = enabled.contains(&ProviderId::YouTube);
+        if let Some(server) = self.live_server() {
+            if youtube { order.push(ProviderId::YouTube); }
+            if order.is_empty() { return Ok(None); }
+            match server.resolve_with_options(t, &order, false, queue_check).await {
+                Ok(resp) => {
+                    let Some(source) = resp.source.filter(|s| enabled.contains(&s.provider())) else { return Ok(None) };
+                    let track = resp.matched.unwrap_or_else(|| t.clone());
+                    // Older servers can still return a proxy or a direct YouTube URL.
+                    if source.provider() == ProviderId::YouTube {
+                        let id = match &source {
+                            PlaybackSource::Embed { embed_id, .. } => Some(embed_id.as_str()),
+                            _ => provider::id_at(ProviderId::YouTube, &track),
+                        };
+                        return Ok(id.and_then(|id| Self::embed(track.clone(), id, resp.confidence)));
+                    }
+                    return Ok(Some(Resolved { track, source, confidence: resp.confidence }));
+                }
+                Err(e) if crate::outage::note(server.base_url(), &e).await.is_none() => return Err(e),
+                Err(_) => {}
+            }
+        }
+
+        // Direct mode and outages: search metadata only for YouTube. Never ask
+        // a local extractor for an audio URL, even if one is installed.
+        order.retain(|p| *p != ProviderId::YouTube && self.providers.get(*p).is_some());
+        if let Some(r) = self.resolver.known_source(t, order.clone()).await { return Ok(Some(r)); }
+        if let Some((track, _)) = self.resolver.cached_match(t, &order, false) {
+            if order.contains(&track.source) {
+                if let Some(r) = self.resolver.resolve_exact(&track).await { return Ok(Some(r)); }
+            }
+        }
+        if let Some(r) = self.resolver.search_sources(t, order).await { return Ok(Some(r)); }
+        if !youtube { return Ok(self.resolver.resolve_preview(t).await); }
+        if let Some(id) = provider::id_at(ProviderId::YouTube, t) {
+            return Ok(Self::embed(t.clone(), id, 1.0));
+        }
+        if let Some((track, confidence)) = self.resolver.cached_at(t, ProviderId::YouTube) {
+            return Ok(Self::embed(track.clone(), &track.id, confidence));
+        }
+        let query = format!("{} - {}", t.artist, t.title);
+        let candidates = ytnative::search(&self.http, &query, ytdlp::SEARCH_RESULTS).await?;
+        Ok(resolver::best_candidate(t, candidates).and_then(|(best, confidence)| {
+            Self::embed(best.track.clone(), &best.track.id, confidence)
+        }))
+    }
+
     pub(super) async fn resolve_with_opts(&self, t: &Track, queue_check: bool) -> Result<Option<Resolved>> {
         // User explicitly selected a replacement via "Not the right one":
         // honour their choice locally immediately without waiting for server consensus.
@@ -498,6 +574,9 @@ impl Inner {
             if let Some(r) = self.resolve_exact(&pinned).await? {
                 return Ok(Some(r));
             }
+        }
+        if !self.media_session().await {
+            return self.resolve_guest(t, queue_check).await;
         }
         if self.youtube_local()
             && self.config.providers.enabled.contains(&ProviderId::YouTube)
@@ -608,6 +687,7 @@ impl Inner {
     /// First source that offers a download: a user-pinned replacement first,
     /// then the song's own ids, then the full source the resolver matched it to.
     pub(super) async fn download_url(&self, t: &Track) -> Result<Option<(ProviderId, String)>> {
+        if self.server.is_some() && !self.media_session().await { return Ok(None); }
         if let Some(pinned) = self.resolver.pinned_override(t) {
             if let Some(hit) = self.download_url_exact(&pinned).await? {
                 return Ok(Some(hit));
@@ -766,6 +846,7 @@ impl Inner {
     }
 
     pub(super) async fn download_at(&self, p: ProviderId, t: &Track) -> Option<String> {
+        if p == ProviderId::YouTube && !self.signed_in() { return None; }
         match self.providers.get(p)?.download_url(t).await {
             Ok(u) => u,
             Err(e) => {
@@ -780,6 +861,9 @@ impl Inner {
     pub(super) async fn resolve_exact(&self, candidate: &Track) -> Result<Option<Resolved>> {
         let p = candidate.source;
         if p == ProviderId::YouTube {
+            if !self.media_session().await {
+                return Ok(Self::embed(candidate.clone(), &candidate.id, 1.0));
+            }
             if self.youtube_local() || self.local_youtube_on() {
                 if let Some(r) = self.local_youtube(candidate, Some(&candidate.id)).await {
                     return Ok(Some(r));
@@ -821,6 +905,7 @@ impl Inner {
     /// Download URL for one exact candidate `(source, id)` (user-pinned replacement).
     async fn download_url_exact(&self, candidate: &Track) -> Result<Option<(ProviderId, String)>> {
         let p = candidate.source;
+        if p == ProviderId::YouTube && !self.signed_in() { return Ok(None); }
         let quality = match downloads::job_quality() {
             config::AudioQuality::Low => "low",
             config::AudioQuality::High => "high",
@@ -970,6 +1055,11 @@ impl Inner {
                 }
             }
             resp.alternatives.truncate(15);
+        }
+        if !self.signed_in() {
+            for item in &mut resp.alternatives {
+                if item.track.source == ProviderId::YouTube { item.preview_url = None; }
+            }
         }
         Ok(resp)
     }
@@ -1121,6 +1211,7 @@ impl Inner {
     }
 
     pub(super) async fn video_resolve(&self, id: &str) -> Result<glyph_protocol::VideoResolveResponse> {
+        anyhow::ensure!(self.media_session().await, "account_required");
         // Always try direct resolution on this device first: googlevideo URLs
         // play straight in the <video> element (no server bandwidth, up to
         // 1080p). The server proxy is only a fallback, because its stream

@@ -8,6 +8,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 impl Backend {
+    pub fn can_download(&self) -> bool {
+        self.cur().server.is_none() || self.account().is_some()
+    }
+
     /// Saves `track` for offline use if a source allows it. `Ok(None)`: no
     /// source offers a download for this song.
     ///
@@ -16,6 +20,7 @@ impl Backend {
         if let Some((p, _)) = self.local_file(track) {
             return Ok(Some(p));
         }
+        if !self.can_download() { return Ok(None); }
         let saved_track = track.clone();
         let (inner, dl, track) = (self.cur(), self.downloads.clone(), track.clone());
         let job = downloads::Job { progress: Arc::default(), quality: inner.config.audio.download_quality.effective() };
@@ -271,6 +276,7 @@ impl Backend {
     /// `None`: the song has no such file.
     pub fn forget_broken_file(&self, track: &Track) -> Option<BrokenFile> {
         if self.downloads.local(track).is_some() {
+            if !self.can_download() { return None; }
             let gone = self.downloads.remove(track);
             if gone {
                 downloads::forget_cover(track);

@@ -96,8 +96,7 @@ pub type PageOpener = Arc<dyn Fn(PageRequest) + Send + Sync>;
 
 static PAGE_OPENER: std::sync::RwLock<Option<PageOpener>> = std::sync::RwLock::new(None);
 
-/// Mobile: the app shell shows the player page in its own WebView instead of
-/// the browser. The desktop app never sets this, so its behaviour is unchanged.
+/// The app shell can host the loopback player in its own webview.
 pub fn set_page_opener(opener: PageOpener) {
     *PAGE_OPENER.write().unwrap() = Some(opener);
 }
@@ -272,9 +271,10 @@ impl EmbedBackend {
             return Ok(Self { transport: Box::new(t), page_ready: false, pending: Vec::new(), in_host: true });
         }
         #[allow(unused_mut)]
-        let mut transport: Option<Box<dyn Transport>> = None;
+        let mut transport: Option<Box<dyn Transport>> = page_opener()
+            .map(|_| Box::new(BrowserTransport::new(srv.clone())) as Box<dyn Transport>);
         #[cfg(target_os = "windows")]
-        {
+        if transport.is_none() {
             match webview::WebviewTransport::spawn(srv.clone(), sink, options) {
                 Ok(t) => transport = Some(Box::new(t)),
                 Err(e) => tracing::warn!("mini-player webview unavailable ({e:#}); using the browser"),
@@ -402,7 +402,7 @@ impl Transport for BrowserTransport {
         self.srv.clear_queue();
         let url = self.srv.page_url();
         if let Some(open) = page_opener() {
-            open(PageRequest::Open(url));
+            open(PageRequest::Open(self.srv.page_url_host()));
             return true;
         }
         if let Err(e) = webbrowser::open(&url) {

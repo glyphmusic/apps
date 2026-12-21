@@ -662,6 +662,10 @@
     {#if app.settingsOpen}<Lazy load={loadSettingsModal} onfail={() => (app.settingsOpen = false)} />{/if}
   {/if}
   {#if videoMounted}<Lazy load={loadVideoHost} onfail={() => { videoMounted = false; app.videoMode = false; }} />{/if}
+  {#if app.embedUrl}
+    <iframe title="YouTube" class="glyph-embed" src={app.embedUrl} hidden={!app.embedVisible}
+      allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="no-referrer"></iframe>
+  {/if}
   <Overlays />
   <Toasts />
   <TooltipLayer />
@@ -671,6 +675,19 @@
 {#if restarting.on && !share && !mini}<Lazy load={loadRestarting} />{/if}
 
 <style>
+  :global(.glyph-embed) {
+    position: fixed;
+    right: 16px;
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+    z-index: 80;
+    width: min(356px, calc(100vw - 32px));
+    height: 200px;
+    border: 0;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #000;
+    box-shadow: 0 6px 24px #0005;
+  }
   .root { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; transition: opacity .2s ease-out, filter .18s ease-out; }
   .root.resizing .main, .root.resizing .right, .root.resizing :global(nav.sb) { pointer-events: none; }
   /* Blur the background UI directly so WebView2 never drops backdrop-filter after transitions settle. */

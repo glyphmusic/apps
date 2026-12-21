@@ -16,11 +16,14 @@ async fn configured_server_resolves_and_downloads_without_fallback() {
         popularity: None,
     };
     let resolved = serde_json::json!({"matched":track,"source":{"kind":"stream","provider":"audius","url":"/v1/audio/audius/known"},"confidence":1.0}).to_string();
+    let video = Track { id: "abcdefghijk".into(), source: ProviderId::YouTube, ..track.clone() };
+    let legacy = serde_json::json!({"matched":video,"source":{"kind":"stream","provider":"youtube","url":"/v1/audio/youtube/abcdefghijk"},"confidence":1.0}).to_string();
     let fixture = std::thread::spawn(move || {
         let mut targets = Vec::new();
         let replies = [
             (200, serde_json::json!({"server_version":"test","protocol_version":1,"providers":["audius","youtube"]}).to_string()),
             (200, resolved),
+            (200, legacy),
             (503, serde_json::json!({"code":"unavailable","message":"test outage"}).to_string()),
             (200, serde_json::json!({"provider":"youtube","url":"/v1/download/youtube/abcdefghijk"}).to_string()),
         ];
@@ -60,7 +63,13 @@ async fn configured_server_resolves_and_downloads_without_fallback() {
     assert!(backend.active_providers().contains(&ProviderId::YouTube));
     let result = backend.resolve(&track).await.unwrap().unwrap();
     assert!(matches!(result.source, PlaybackSource::Stream { url, .. } if url == format!("{base}/v1/audio/audius/known")));
+    assert!(matches!(backend.resolve(&video).await.unwrap().unwrap().source,
+        PlaybackSource::Embed { embed_id, .. } if embed_id == video.id));
+    assert!(backend.download(&video).await.unwrap().is_none());
+    assert!(backend.cur().download_url(&track).await.unwrap().is_none());
+    assert!(backend.cur().video_resolve(&video.id).await.is_err());
     assert!(backend.resolve(&track).await.is_err(), "server errors must not use cached direct URLs");
+    let _session = account::test_access(&base, "valid");
     // A server match for a track without a known video id must be remembered
     // so the next download does not repeat either search.
     let mut unknown = track.clone();
@@ -71,7 +80,7 @@ async fn configured_server_resolves_and_downloads_without_fallback() {
         let hit = backend.cur().download_url(&unknown).await.unwrap().unwrap();
         assert_eq!(hit, (ProviderId::YouTube, format!("{base}/v1/download/youtube/abcdefghijk?quality=standard")));
     }
-    assert_eq!(fixture.join().unwrap(), ["GET /v1/health HTTP/1.1", "POST /v1/resolve HTTP/1.1", "POST /v1/resolve HTTP/1.1", "POST /v1/download HTTP/1.1"]);
+    assert_eq!(fixture.join().unwrap(), ["GET /v1/health HTTP/1.1", "POST /v1/resolve HTTP/1.1", "POST /v1/resolve HTTP/1.1", "POST /v1/resolve HTTP/1.1", "POST /v1/download HTTP/1.1"]);
 
     // Known or cached YouTube ID skips /v1/download roundtrip.
     let inner = backend.cur();

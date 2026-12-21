@@ -31,7 +31,7 @@
 (function () {
   "use strict";
   if (/[?&]host=1/.test(location.search)) document.documentElement.className = "host";
-  var hasIpc = !!(window.ipc && window.ipc.postMessage);
+  var hasIpc = window.top === window && !!(window.ipc && window.ipc.postMessage);
   var token = location.pathname.split("/")[1] || "";
   var session = 0, provider = null, adapter = null, volume = 100, wantPlay = true;
   var $stage = document.getElementById("stage"), $msg = document.getElementById("msg");

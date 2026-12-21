@@ -228,6 +228,7 @@
 "settings.sources.hint" = "Glyph speel by verstek net suiwer oudiobronne."
 "settings.sources.paused" = "gepouseer"
 "settings.sources.fallback" = "Gebruik YouTube en SoundCloud"
+"settings.sources.fallback.guest" = "As geen geaktiveerde bron die hele liedjie het nie, gebruik Glyph die amptelike YouTube-speler. Meld aan om musiek van die bediener af te laai."
 "settings.sources.fallback.hint" = "Volledige liedjies van YouTube en SoundCloud. As YouTube-oudio nie gelaai kan word nie, en vir SoundCloud, verskyn die amptelike speler in Speel nou. Af: net die gratis bronne hieronder en voorskoue van 30 sekondes."
 "ytdlp.title" = "yt-dlp (opsioneel)"
 "ytdlp.checking" = "Kontroleer…"

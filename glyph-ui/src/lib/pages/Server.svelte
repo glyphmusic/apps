@@ -477,7 +477,7 @@
     if (a) updateRow(a);
   }
 
-  type Flag = "require_account" | "youtube_require_account" | "companion_enabled" | "mcp_relay";
+  type Flag = "require_account" | "companion_enabled" | "mcp_relay";
   type Numeric = { [K in keyof Limits]-?: Limits[K] extends number ? K : never }[keyof Limits];
   const groups: {
     icon: string; title: string; flags: [Flag, string][]; numbers: [Numeric, string][];
@@ -489,7 +489,7 @@
     },
     {
       icon: "radio", title: "sp.integrations",
-      flags: [["companion_enabled", "companion"], ["youtube_require_account", "youtube_account"], ["mcp_relay", "mcp"]],
+      flags: [["companion_enabled", "companion"], ["mcp_relay", "mcp"]],
       numbers: [["youtube_per_day", "youtube_day"], ["youtube_daily_budget_units", "youtube_budget"]],
     },
     {

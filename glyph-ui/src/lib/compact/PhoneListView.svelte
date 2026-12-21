@@ -616,7 +616,7 @@
             <button type="button" class="dl-act" aria-label={t("ctx.remove_downloads")} onclick={() => removeDownloads(tracks)}>
               <DownloadBadge state="done" size={20} />
             </button>
-          {:else}
+          {:else if app.canDownload}
             <IconAction name="arrow-down-to-line" label={t("tip.download")} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} />
           {/if}
         {/if}
@@ -713,7 +713,7 @@
     <div class="pick-acts" role="toolbar" aria-label={tf("pick.n", { n: pickedN })} style:bottom="{phone.bottomH + 8}px" transition:fly={{ y: 24, duration: 220, easing: cubicOut }}>
       <button class="pa" onclick={pickQueue}><Icon name="list-plus" size={20} /><span>{t("pick.queue_short")}</span></button>
       <button class="pa" onclick={pickPlaylist}><Icon name="list-music" size={20} /><span>{t("pick.playlist")}</span></button>
-      {#if !onWeb() && l.kind !== "downloads"}
+      {#if app.canDownload && l.kind !== "downloads"}
         <button class="pa" onclick={pickDownload}><Icon name="arrow-down-to-line" size={20} /><span>{t("pick.download")}</span></button>
       {/if}
       <button class="pa danger" onclick={() => app.removePicked(l)}><Icon name="trash-2" size={20} /><span>{t("pick.remove")}</span></button>

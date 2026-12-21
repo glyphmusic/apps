@@ -1,3 +1,7 @@
+# Unreleased
+
+- Guests hear full songs from enabled providers first. When no match is available, Glyph uses the visible YouTube player. Music downloads through a Glyph server require sign-in.
+
 # Glyph 0.20.7 - 2026-12-21
 
 

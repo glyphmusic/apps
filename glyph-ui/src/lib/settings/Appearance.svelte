@@ -73,11 +73,13 @@
   <HomeSettings />
 {:else if sub === 2}
   <div class="col">
-    <Rows>
-      <Row label={t("sp.video")} info={t("sp.video.desc")}>
-        <Tog label={t("sp.video")} on={videoBeta.on} onchange={setVideoBeta} />
-      </Row>
-    </Rows>
+    {#if app.account}
+      <Rows>
+        <Row label={t("sp.video")} info={t("sp.video.desc")}>
+          <Tog label={t("sp.video")} on={videoBeta.on} onchange={setVideoBeta} />
+        </Row>
+      </Rows>
+    {/if}
     {#if !mobile}
       <VisualCard alwaysVisible label={t("glass.music")}>
         {#snippet right()}

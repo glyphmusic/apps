@@ -94,7 +94,7 @@
         {#if !onWeb() && list.kind !== "downloads"}
           {#if pickedBusy.length}
             <Button kind="danger" icon="x" onclick={cancelPickedDownloads}>{t(pickedBusy.length === 1 ? "ctx.cancel_download" : "ctx.cancel_downloads")}</Button>
-          {:else}
+          {:else if app.canDownload}
             <Button icon="arrow-down-to-line" onclick={downloadPicked}>{t("pick.download")}</Button>
           {/if}
         {/if}

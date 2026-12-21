@@ -897,6 +897,7 @@ export interface McpScreenshot {
 
 /** Events the backend pushes (Tauri `listen`). */
 export interface BackendEvents {
+  embed: { url?: string; visible: boolean };
   identify: { job: number } & ({ hit: [number, Track] } | { phase: "decode" | "lookup" | "library"; done: number; total: number });
   player: Partial<PlayerState>;
   queue: QueueState;

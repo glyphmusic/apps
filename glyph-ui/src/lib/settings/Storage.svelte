@@ -183,7 +183,7 @@
       </div>
 
       <Rows>
-        {#if app.platform !== "web"}
+        {#if app.canDownload}
           <Row label={t("smart.downloads")} info={t("smart.downloads.info")}>
             <Tog on={smart.downloads} label={t("smart.downloads")} onchange={(v) => {
               try { enableDownloads(v); } catch (e) { app.toastProblem(String(e)); }

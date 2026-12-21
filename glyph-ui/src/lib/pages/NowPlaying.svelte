@@ -263,7 +263,7 @@
                       </button>
                       {#if sleepSub}<Flyout flip={sleepFlip} top={-5}><SleepBody onpick={() => (moreOpen = false)} /></Flyout>{/if}
                     </div>
-                    {#if videoBeta.on}
+                    {#if app.account && videoBeta.on}
                       <button type="button" class="mi" role="menuitem" onpointerenter={() => (sleepSub = false)} onclick={() => { moreOpen = false; app.zen = false; app.lyricsOnly = false; app.videoMode = true; }}>
                         <Icon name="tv" size={15} />
                         <span>{t("np.mode.video")}</span>

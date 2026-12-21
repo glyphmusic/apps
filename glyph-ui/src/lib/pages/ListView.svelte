@@ -810,7 +810,7 @@
               <button type="button" class="dlb act-btn" use:tip={t("ctx.remove_downloads")} aria-label={t("ctx.remove_downloads")} onclick={() => removeDownloads(tracks)}>
                 <DownloadBadge state="done" size={20} />
               </button>
-            {:else}
+            {:else if app.canDownload}
               <IconButton name="arrow-down-to-line" size={18} box={actionSize} label={downloadTip(downloads)} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} hold />
             {/if}
           {:else if !onWeb() && has && dl.state === "busy"}

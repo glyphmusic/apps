@@ -45,3 +45,19 @@ it("distinguishes a truncated body from a real ending and cancels recovery on pa
   audio.dispatchEvent(new Event("ended"));
   expect(hooks.ended).toHaveBeenCalledOnce();
 });
+
+it("never falls back to server audio when a guest's YouTube iframe is blocked", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", globalThis);
+  vi.stubGlobal("Audio", class extends EventTarget { setAttribute() {} });
+  const backupAudio = vi.fn();
+  const hooks = { time: vi.fn(), playing: vi.fn(), waiting: vi.fn(), error: vi.fn(), ended: vi.fn(), backupAudio };
+  const engine = new WebEngine(hooks);
+  Object.assign(engine, { ytReady: Promise.reject(new Error("blocked")) });
+  await engine.load({ kind: "embed", provider: "youtube", embed_id: "abcdefghijk" }, true);
+  vi.advanceTimersByTime(60_000);
+  expect(hooks.error).toHaveBeenCalledExactlyOnceWith("embed_unsupported");
+  expect(backupAudio).not.toHaveBeenCalled();
+  await expect(engine.load({ kind: "stream", provider: "youtube", url: "https://audio.test/song" }, true))
+    .rejects.toThrow("server_audio");
+});

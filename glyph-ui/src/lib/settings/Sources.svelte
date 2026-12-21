@@ -30,7 +30,7 @@
   const pv = $derived(app.config.providers);
   const embed = $derived(web ? pv.enabled.includes("youtube") : (pv.enabled.includes("youtube") || pv.enabled.includes("soundcloud")));
   const FREE: ProviderId[] = ["audius", "jamendo", "archive", "deezer"];
-  const activePriority = $derived(activeSources(pv, web));
+  const activePriority = $derived(activeSources(pv, web).filter((p) => !!app.account || p !== "youtube"));
 
   let cooling = $state<string[]>([]);
   let st = $state<YtDlpStatus | null>(null);
@@ -149,7 +149,7 @@
 
     <SectionLabel text="YouTube" />
     <div class="yt">
-      {#if !web}
+      {#if !web && app.account}
         <SourceRouteVisual kind="youtube" />
       {/if}
       <Rows>
@@ -185,12 +185,14 @@
             </Row>
           {/if}
         {/if}
-        <Row label={web ? t("settings.sources.fallback.web") : t("settings.sources.fallback")} info={web ? t("settings.sources.fallback.web.hint") : t("settings.sources.fallback.hint")}>
+        <Row label={web ? t("settings.sources.fallback.web") : t("settings.sources.fallback")} info={!app.account ? t("settings.sources.fallback.guest") : web ? t("settings.sources.fallback.web.hint") : t("settings.sources.fallback.hint")}>
           <Tog on={embed} onchange={toggleEmbed} label={web ? t("settings.sources.fallback.web") : t("settings.sources.fallback")} />
         </Row>
-        <Row label={t("ytdlp.only")} info={t("ytdlp.only.hint")}>
-          <Tog on={pv.youtube_only} onchange={(v) => app.setConfig((c) => { c.providers.youtube_only = v; if (v && !c.providers.enabled.includes("youtube")) c.providers.enabled.push("youtube"); })} label={t("ytdlp.only")} />
-        </Row>
+        {#if app.account}
+          <Row label={t("ytdlp.only")} info={t("ytdlp.only.hint")}>
+            <Tog on={pv.youtube_only} onchange={(v) => app.setConfig((c) => { c.providers.youtube_only = v; if (v && !c.providers.enabled.includes("youtube")) c.providers.enabled.push("youtube"); })} label={t("ytdlp.only")} />
+          </Row>
+        {/if}
       </Rows>
     </div>
 

@@ -217,6 +217,7 @@
 "settings.sources.hint" = "За замовчуванням Glyph відтворює лише чисті аудіоджерела."
 "settings.sources.paused" = "призупинено"
 "settings.sources.fallback" = "Використовувати YouTube і SoundCloud"
+"settings.sources.fallback.guest" = "Якщо в жодному з увімкнених джерел немає повної версії треку, Glyph використовує офіційний програвач YouTube. Щоб завантажувати музику через сервер, увійди в обліковий запис."
 "settings.sources.fallback.hint" = "Повні треки з YouTube і SoundCloud. Якщо аудіо з YouTube не завантажується, а також для SoundCloud, у розділі Зараз грає з’являється офіційний плеєр. Вимк.: лише вільні джерела нижче та 30-секундні прев’ю."
 "ytdlp.title" = "yt-dlp (необов’язково)"
 "ytdlp.checking" = "Перевірка…"

@@ -301,6 +301,9 @@ export class WebBackend implements Backend {
     });
     this.syncWebDiscord();
     this.engine = new WebEngine({
+      signedIn: () => this.account.isSignedIn(),
+      backupAudio: (id, quality, signal) =>
+        this.account.withToken((token) => server.youtubeAudio(token, id, quality, signal)),
       time: (position, duration) => {
         if (this.connect.isControlling()) return;
         const p = this.player;
@@ -844,7 +847,12 @@ export class WebBackend implements Backend {
   private resolveParams() {
     const enabled = this.config.providers.enabled;
     const priority = this.config.providers.priority.filter((x) => WEB_SOURCES.includes(x) && enabled.includes(x));
-    const youtubeOnly = Boolean(this.config.providers.youtube_only);
+    const member = this.account.isSignedIn();
+    if (!member) {
+      for (const p of WEB_SOURCES) if (enabled.includes(p) && !priority.includes(p)) priority.push(p);
+      priority.sort((a, b) => Number(a === "youtube") - Number(b === "youtube"));
+    }
+    const youtubeOnly = member && Boolean(this.config.providers.youtube_only);
     return { enabled, priority, youtubeOnly };
   }
 
@@ -929,6 +937,10 @@ export class WebBackend implements Backend {
         const r = await server.resolve(t, priority, youtubeOnly, queueCheck);
         let src = direct(r.source);
         if (src?.kind === "embed" && src.provider !== "youtube") src = null;
+        if (src?.provider === "youtube" && src.kind !== "embed") {
+          const id = r.matched?.source === "youtube" ? r.matched.id : r.matched?.external_ids?.youtube;
+          src = id && /^[A-Za-z0-9_-]{11}$/.test(id) ? { kind: "embed", provider: "youtube", embed_id: id } : null;
+        }
         if (src && !enabled.includes(src.provider)) src = null;
         if (src) {
           this.clearUnavailable(t, false);
@@ -2171,7 +2183,7 @@ export class WebBackend implements Backend {
         const query = (a.query as string | null) ?? null;
         return server.videoSearch(track, query);
       },
-      video_resolve: async (a) => server.videoResolve(String(a.id ?? "")),
+      video_resolve: async (a) => this.account.withToken((token) => server.videoResolve(String(a.id ?? ""), token)),
       ...webPreviewHandlers({
         priority: () => this.config.providers.priority.filter((p) => WEB_SOURCES.includes(p)),
         player: p,

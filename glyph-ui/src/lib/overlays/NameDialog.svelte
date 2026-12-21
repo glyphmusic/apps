@@ -169,7 +169,7 @@
           <div class="ef">
             <input class="f2" bind:value={name} placeholder={t("dialog.playlist.placeholder")} onkeydown={key} spellcheck="false" />
             <div class="sw">
-              <Switch on={!!p?.auto_download} label={t("ctx.auto_download")} onchange={() => toggleAutoDownload(editId)} />
+              {#if app.canDownload}<Switch on={!!p?.auto_download} label={t("ctx.auto_download")} onchange={() => toggleAutoDownload(editId)} />{/if}
               {#if !member}<Switch
                 on={!!pub}
                 disabled={!app.account || pub === null || pubErr || saving}

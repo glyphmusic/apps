@@ -26,7 +26,7 @@
           run: () => { app.zen = false; app.videoMode = false; app.lyricsOnly = true; },
         }]
       : []),
-    ...(videoBeta.on
+    ...(app.account && videoBeta.on
       ? [{
           icon: "tv",
           label: t("np.mode.video"),

@@ -125,7 +125,7 @@ export function watchSmartPlaylists() {
 // Never reclaim user files. Only replenish vacant slots, remembering removals
 // so a manually deleted download isn't immediately re-added.
 export function watchDownloads() {
-  if (!smart.downloads || backend().kind !== "tauri" || !app.config.stats.enabled ||
+  if (!app.canDownload || !smart.downloads || backend().kind !== "tauri" || !app.config.stats.enabled ||
       app.config.storage.data_saver || netDown()) return;
   const key = prefix + ".slots";
   let stopped = false;

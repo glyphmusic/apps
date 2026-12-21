@@ -248,6 +248,7 @@
 "settings.sources.hint" = "Standardmäßig spielt Glyph nur reine Audio-Quellen."
 "settings.sources.paused" = "pausiert"
 "settings.sources.fallback" = "YouTube und SoundCloud nutzen"
+"settings.sources.fallback.guest" = "Wenn keine aktivierte Quelle den ganzen Song anbietet, nutzt Glyph den offiziellen YouTube-Player. Für Downloads über den Server musst du dich anmelden."
 "settings.sources.fallback.hint" = "Ganze Songs von YouTube und SoundCloud. Lässt sich YouTube-Audio nicht laden, und bei SoundCloud, erscheint der offizielle Player unter Läuft gerade. Aus: nur die freien Quellen unten und 30-Sekunden-Vorschauen."
 "ytdlp.title" = "yt-dlp (optional)"
 "ytdlp.checking" = "Wird geprüft…"

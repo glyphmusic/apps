@@ -204,6 +204,7 @@ public class MainActivity extends AppCompatActivity {
         }
     };
     private WebView webView;
+    private WebView embedView;
     private boolean playerRateRequested;
     private boolean pageReady;
     private boolean showingFallbackError;
@@ -1424,6 +1425,11 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (embedView != null) {
+            ((ViewGroup) embedView.getParent()).removeView(embedView);
+            embedView.destroy();
+            embedView = null;
+        }
         cancelAudio();
         if (countedVisible) {
             countedVisible = false;
@@ -1738,7 +1744,45 @@ public class MainActivity extends AppCompatActivity {
         evalInvokeJs("window.__glyphResolve(" + id + "," + ok + "," + toSafeJsLiteral(payloadJson) + ");");
     }
 
+    // Keep third-party frames out of the WebView that owns the native bridge.
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private void updateEmbed(String payload) {
+        if (isSheet() || isFinishing() || isDestroyed()) return;
+        try {
+            JSONObject event = new JSONObject(payload);
+            String url = event.optString("url");
+            if (url.matches("http://127\\.0\\.0\\.1:[0-9]+/[a-f0-9]{32}/player\\.html\\?host=1")) {
+                if (embedView == null) {
+                    embedView = new WebView(this);
+                    embedView.getSettings().setJavaScriptEnabled(true);
+                    embedView.getSettings().setDomStorageEnabled(true);
+                    embedView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+                    embedView.getSettings().setAllowFileAccess(false);
+                    embedView.setWebViewClient(new WebViewClient() {
+                        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                            return request.isForMainFrame();
+                        }
+                    });
+                    float dp = getResources().getDisplayMetrics().density;
+                    int width = Math.min((int) (356 * dp), getResources().getDisplayMetrics().widthPixels - (int) (24 * dp));
+                    android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(width, (int) (200 * dp));
+                    lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
+                    lp.bottomMargin = (int) (144 * dp);
+                    addContentView(embedView, lp);
+                }
+                embedView.loadUrl(url);
+            }
+            if (embedView != null) embedView.setVisibility(event.optBoolean("visible") ? View.VISIBLE : View.GONE);
+        } catch (org.json.JSONException e) {
+            Log.w("glyph-web", "Invalid player event", e);
+        }
+    }
+
     public void gpuiEmitEvent(String name, String payloadJson) {
+        if ("glyph://embed".equals(name)) {
+            runOnUiThread(() -> updateEmbed(payloadJson));
+            return;
+        }
         String ev = name == null ? "" : name;
         if (activityPaused && "glyph://spectrum".equals(ev)) {
             return;

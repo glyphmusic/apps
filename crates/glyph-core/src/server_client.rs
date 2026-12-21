@@ -1046,21 +1046,31 @@ impl ServerClient {
         let resp = Self::check(
             self.member_request(self.get("/v1/video/resolve"))
                 .await
-                .query(&[("id", id)])
+                .query(&[("id", id), ("player", "1")])
                 .timeout(Duration::from_secs(15))
                 .send()
                 .await?,
         )
         .await?;
         let mut out: VideoResolveResponse = resp.json().await?;
-        let video = |url: &str| -> Result<String> {
-            let path = url.strip_suffix("?stream=hd").unwrap_or(url);
-            anyhow::ensure!(path.starts_with("/v1/video/"), "invalid video path");
-            let mut checked = self.media_url(path, "/v1/video/")?;
-            if path != url { checked.push_str("?stream=hd"); }
+        let player_url = |url: &str, prefix: &str| -> Result<String> {
+            let (path, query) = url.split_once('?').unwrap_or((url, ""));
+            anyhow::ensure!(path == format!("{prefix}youtube/{id}"), "invalid player path");
+            let mut checked = self.media_url(path, prefix)?;
+            if !query.is_empty() {
+                let ticket = if prefix == "/v1/video/" {
+                    query.strip_prefix("stream=hd&").unwrap_or(query)
+                } else { query };
+                let valid = ticket.strip_prefix("play=gpv_").is_some_and(|t|
+                    t.len() == 43 && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')));
+                anyhow::ensure!(valid || (prefix == "/v1/video/" && query == "stream=hd"), "invalid player query");
+                checked.push('?');
+                checked.push_str(query);
+            }
             Ok(checked)
         };
-        let audio = |url: &str| self.media_url(url, "/v1/audio/");
+        let video = |url: &str| player_url(url, "/v1/video/");
+        let audio = |url: &str| player_url(url, "/v1/audio/");
         out.url = video(&out.url)?;
         out.audio_url = out.audio_url.as_deref().map(audio).transpose()?;
         for q in &mut out.qualities {

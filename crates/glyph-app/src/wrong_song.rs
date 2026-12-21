@@ -109,6 +109,10 @@ async fn resolve_candidate(
     track: &Track,
     preview_url: Option<&str>,
 ) -> Result<PlaybackSource, String> {
+    if track.source == ProviderId::YouTube && backend.account().is_none() {
+        return backend.resolve_exact(track).await.map_err(|e| e.to_string())?
+            .map(|r| r.source).ok_or_else(|| "invalid video id".into());
+    }
     let key = candidate_key(track);
     if let Some(cached) = slot()
         .lock()
@@ -403,7 +407,7 @@ pub async fn select(
 
     // 2. A downloaded song is downloaded again in the new version; one that
     //    was not downloaded is only played from the new version (no download).
-    let was_downloaded = backend.remove_download(&original);
+    let was_downloaded = backend.can_download() && backend.remove_download(&original);
     backend.clear_stream_cache_for(&original);
     core.emit_library();
     if was_downloaded {
@@ -465,7 +469,7 @@ pub fn apply_synced(core: &Arc<Core>) {
             continue;
         }
         backend.set_pinned_match(&m.original, &m.chosen);
-        if backend.remove_download(&m.original) {
+        if backend.can_download() && backend.remove_download(&m.original) {
             redownload.push(m.original.clone());
         }
     }

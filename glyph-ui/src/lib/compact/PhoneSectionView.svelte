@@ -235,7 +235,7 @@
           <button type="button" class="dl-act" aria-label={t("ctx.remove_downloads")} onclick={() => removeDownloads(tracks)}>
             <DownloadBadge state="done" size={20} />
           </button>
-        {:else}
+        {:else if app.canDownload}
           <IconAction name="arrow-down-to-line" label={t("tip.download")} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} />
         {/if}
       {/if}

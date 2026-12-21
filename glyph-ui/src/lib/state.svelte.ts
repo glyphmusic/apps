@@ -77,6 +77,8 @@ class App {
   private downloadedKeys = $derived(new Set(this.library.downloads.map(trackKey)));
   private dislikedKeys = $derived(new Set(this.library.disliked_tracks ?? []));
   queue = $state<QueueState>({ items: [], index: null, user: 0 });
+  embedUrl = $state("");
+  embedVisible = $state(false);
   player = $state<PlayerState>(emptyPlayer());
   // Search results and open lists can outlive their original library snapshot.
   private readonly playedDurations = new SvelteMap<string, number>();
@@ -384,6 +386,10 @@ class App {
     this.onboarding = snap.first_run && !inSideWindow();
     if (snap.first_run && !inSideWindow()) this.tuneVisuals();
 
+    if (!inSideWindow() && this.platform !== "android") api.on("embed", ({ url, visible }) => {
+      if (url && /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{32}\/player\.html\?host=1$/.test(url)) this.embedUrl = url;
+      this.embedVisible = visible;
+    });
     api.on("player", (p) => {
       if (this.pendingPlay) {
         const incoming = p.current ? trackKey(p.current) : null;
@@ -518,6 +524,7 @@ class App {
     api.on("account", (a) => {
       const prev = this.account?.handle;
       this.account = a;
+      if (!a) this.videoMode = false;
       if (a?.handle !== prev) {
         this.publicPlaylistIds = [];
         setup.offer = null;
@@ -1485,7 +1492,11 @@ class App {
   }
   isDownloadedKey(key: string) { return this.downloadedKeys.has(key); }
   isDownloaded(tr: Track) { return this.isDownloadedKey(trackKey(tr)); }
+  get canDownload() {
+    return this.platform !== "web" && (!!this.account || /^(off|direct)$/i.test(this.config.server_url.trim()));
+  }
   download(tracks: Track[]) {
+    if (!this.canDownload) return Promise.resolve();
     for (const tr of tracks) {
       const k = trackKey(tr);
       if (!this.isDownloadedKey(k) && !(k in this.downloading)) this.downloading[k] = null;

@@ -56,7 +56,7 @@ export function demoProfileBadges(handle: string, fallback: string[]) {
 let limits = {
   require_account: false, rate_limit_per_min: 120, youtube_daily_budget_units: 10_000, import_max_pages: 5,
   playlist_max_tracks: 5000, companion_enabled: true, mcp_relay: true, audio_cache_days: 15, audio_cache_max_gb: 10,
-  d1_max_mb: 500, account_max_mb: 50, max_accounts: 25, youtube_per_day: 0, youtube_require_account: false,
+  d1_max_mb: 500, account_max_mb: 50, max_accounts: 25, youtube_per_day: 0, youtube_require_account: true,
   min_app_version: "0.12.0" as string | null, stable_app_version: "0.12.10" as string | null, latest_app_version: null as string | null,
   cloudflare_plan: "auto" as "auto" | "free" | "paid",
   cloudflare: { detected: "paid" as "free" | "paid" | null, checked_at: Date.now() - 3_600_000 } as { detected?: "free" | "paid" | null; checked_at?: number | null } | null,

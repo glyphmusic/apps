@@ -18,9 +18,10 @@
 
   const web = onWeb();
   const pv = $derived(app.config.providers);
-  const active = $derived(activeSources(pv, web));
+  const active = $derived(activeSources(pv, web).filter((p) => !!app.account || p !== "youtube"));
+  const youtubeOnly = $derived(!!app.account && pv.youtube_only);
   const searchOnly = $derived(
-    pv.youtube_only ? activeSearchSources(pv, web).filter((p) => p !== "youtube") : [],
+    youtubeOnly ? activeSearchSources(pv, web).filter((p) => p !== "youtube") : [],
   );
   const deezerOn = $derived(pv.enabled.includes("deezer"));
   const ytEnabled = $derived(pv.enabled.includes("youtube"));
@@ -29,7 +30,7 @@
 
 <VisualCard label={t("sp.sources.flow")} info={t("settings.sources.hint")} extraLabels={[t("settings.priority")]}>
   {#snippet right()}
-    {#if pv.youtube_only}
+    {#if youtubeOnly}
       <span class="hint">{t("sp.sources.flow.yt_only_badge")}</span>
     {:else if active.length > 1}
       <span class="hint">{t("settings.priority.hint")}</span>
@@ -37,7 +38,7 @@
   {/snippet}
 
   <div class="box">
-    {#if pv.youtube_only}
+    {#if youtubeOnly}
       {#if ytEnabled}
         <div class="row on">
           <span class="mono num">1</span>
@@ -54,7 +55,7 @@
           <span class="sub">{t("sp.sources.flow.search_only")}</span>
         </div>
       {/each}
-    {:else if active.length === 0 && !deezerOn}
+    {:else if active.length === 0 && !deezerOn && !ytEnabled}
       <div class="empty">{t("sp.sources.flow.none")}</div>
     {:else}
       {#if active.length > 0}
@@ -71,7 +72,14 @@
           {/snippet}
         </DragList>
       {/if}
-      {#if deezerOn}
+      {#if ytEnabled && !app.account}
+        <div class="row">
+          <span class="mono num">{active.length + 1}</span>
+          <span class="nm">{PROVIDER_NAME.youtube}</span>
+          <Icon name="tv" size={14} />
+        </div>
+      {/if}
+      {#if deezerOn && (!ytEnabled || app.account)}
         <div class="row dim">
           <span class="mono num">~</span>
           <span class="nm">{PROVIDER_NAME.deezer}</span>

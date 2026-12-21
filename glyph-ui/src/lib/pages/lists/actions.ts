@@ -241,7 +241,7 @@ export function removeShown(l: ListKey, i: number) {
   app.removeFromList(l.kind === "artist_liked" ? { kind: "liked" } : l, index);
   if (l.kind === "album") return;
   if (l.kind === "downloads") {
-    app.toast(t("toast.dl_removed_one"), "ok", { label: t("toast.undo"), run: () => app.download([tr]) });
+    app.toast(t("toast.dl_removed_one"), "ok", app.canDownload ? { label: t("toast.undo"), run: () => app.download([tr]) } : undefined);
     return;
   }
   const target: ListKey = l.kind === "artist_liked" ? { kind: "liked" } : l;

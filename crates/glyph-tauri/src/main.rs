@@ -132,15 +132,6 @@ fn main() {
                 .traffic_light_position(tauri::LogicalPosition::new(14.0, 24.0));
             let w = wb.build()?;
             desktop::harden_webview(&w);
-            // The YouTube embed player draws into the main window.
-            if let Some(p) = &core.player {
-                use raw_window_handle::HasWindowHandle;
-                if let Ok(h) = w.window_handle() {
-                    if let Err(e) = p.attach_embed_host(h.as_raw()) {
-                        tracing::warn!(error = %e, "embed host");
-                    }
-                }
-            }
             glyph_app::setup(&core);
             desktop::setup(app, &core);
             memory_guard::start(app.handle().clone(), core.clone());

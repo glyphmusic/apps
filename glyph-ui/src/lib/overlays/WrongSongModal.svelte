@@ -20,7 +20,6 @@
   import ThinBar from "../components/ThinBar.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
-  import { onWeb } from "../web";
   import { t } from "../i18n.svelte";
   import { fmtMs, fmtTime } from "../fmt";
   import { fadeEdges, press } from "../ui.svelte";
@@ -393,7 +392,7 @@
     <Button kind="primary" onclick={confirm} disabled={!selected || saving}>
       {#if saving}
         {t("wrong_song.saving")}
-      {:else if onWeb() || !app.isDownloaded(track)}
+      {:else if !app.canDownload || !app.isDownloaded(track)}
         <!-- Not downloaded: the new version is only used, not downloaded. -->
         {t("wrong_song.confirm_web")}
       {:else}

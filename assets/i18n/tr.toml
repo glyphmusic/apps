@@ -217,6 +217,7 @@
 "settings.sources.hint" = "Glyph varsayılan olarak yalnızca saf ses kaynaklarını çalar."
 "settings.sources.paused" = "duraklatıldı"
 "settings.sources.fallback" = "YouTube ve SoundCloud kullan"
+"settings.sources.fallback.guest" = "Etkin kaynakların hiçbirinde şarkının tamamı yoksa Glyph resmi YouTube oynatıcısını kullanır. Sunucu üzerinden müzik indirmek için oturum aç."
 "settings.sources.fallback.hint" = "YouTube ve SoundCloud'dan tam şarkılar. YouTube sesi yüklenemezse ve SoundCloud için Şimdi çalıyor bölümünde resmi oynatıcı görünür. Kapalı: yalnızca aşağıdaki özgür kaynaklar ve 30 saniyelik önizlemeler."
 "ytdlp.title" = "yt-dlp (isteğe bağlı)"
 "ytdlp.checking" = "Kontrol ediliyor…"

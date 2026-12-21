@@ -567,8 +567,15 @@ export const server = {
     return getJson<import("./types").VideoSearchResponse>(`/v1/video/search?${qs.toString()}`);
   },
 
-  videoResolve: async (id: string) => {
-    const res = await getJson<import("./types").VideoResolveResponse>(`/v1/video/resolve?id=${encodeURIComponent(id)}`);
+  youtubeAudio: async (token: string, id: string, quality: string, signal: AbortSignal) => {
+    const path = "/v1/audio/youtube/" + encodeURIComponent(id) + "?quality=" + encodeURIComponent(quality);
+    const r = await fetch(BASE + path, { signal, headers: headers(false, token), credentials: "omit", redirect: "error", cache: "no-store" });
+    if (!r.ok) return fail(r);
+    return r.blob();
+  },
+
+  videoResolve: async (id: string, token: string) => {
+    const res = await getJson<import("./types").VideoResolveResponse>(`/v1/video/resolve?player=1&id=${encodeURIComponent(id)}`, {}, undefined, token);
     const abs = (u: string) => (u.startsWith("/") ? `${serverOrigin()}${u}` : u);
     return {
       ...res,
