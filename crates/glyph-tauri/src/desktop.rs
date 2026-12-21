@@ -158,6 +158,7 @@ pub fn harden_webview(win: &tauri::WebviewWindow) {
             }
 
             let Ok(core) = wv.controller().CoreWebView2() else { return };
+            watch_renderer(&core, is_mini);
             if let Ok(settings) = core.Settings() {
                 let _ = settings.SetAreDevToolsEnabled(false);
                 let _ = settings.SetAreDefaultContextMenusEnabled(false);
@@ -187,6 +188,47 @@ pub fn harden_webview(win: &tauri::WebviewWindow) {
     }
     #[cfg(not(windows))]
     let _ = win;
+}
+
+/// A lost page leaves only the window background while native playback
+/// continues. Reload the affected view so it can fetch a fresh snapshot.
+#[cfg(windows)]
+fn watch_renderer(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, is_mini: bool) {
+    use std::time::Instant;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_REASON, ICoreWebView2ProcessFailedEventArgs2,
+    };
+    use webview2_com::ProcessFailedEventHandler;
+    use windows_core::Interface;
+
+    let mut last_reload: Option<Instant> = None;
+    let handler = ProcessFailedEventHandler::create(Box::new(move |sender, args| {
+        let (Some(view), Some(args)) = (sender, args) else { return Ok(()) };
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+        // SAFETY: WebView2 supplies both interfaces on its UI thread.
+        unsafe { args.ProcessFailedKind(&mut kind)? };
+        let reason = args.cast::<ICoreWebView2ProcessFailedEventArgs2>().ok().and_then(|details| {
+            let mut reason = COREWEBVIEW2_PROCESS_FAILED_REASON::default();
+            unsafe { details.Reason(&mut reason) }.ok().map(|_| reason.0)
+        });
+        tracing::warn!(is_mini, kind = kind.0, ?reason, "WebView2 process failure");
+        // Chromium handles GPU and subframe failures. A slow page may
+        // recover on its own. Avoid a reload loop if startup itself fails.
+        if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+            && last_reload.is_none_or(|at| at.elapsed() >= Duration::from_secs(30))
+        {
+            last_reload = Some(Instant::now());
+            if let Err(error) = unsafe { view.Reload() } {
+                tracing::warn!(?error, "WebView2 renderer reload failed");
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    if let Err(error) = unsafe { core.add_ProcessFailed(&handler, &mut token) } {
+        tracing::warn!(?error, "WebView2 process monitor unavailable");
+    }
 }
 
 /// Change only the selected renderer. The mini player can remain active

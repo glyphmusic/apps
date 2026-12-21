@@ -28,6 +28,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Display;
@@ -207,6 +208,8 @@ public class MainActivity extends AppCompatActivity {
     private WebView embedView;
     private boolean playerRateRequested;
     private boolean pageReady;
+    private boolean thermalLimited;
+    private Runnable stopThermalWatch;
     private boolean showingFallbackError;
     /** The next page load is a self-restart (restartUi): the page shows "Glyph is restarting". */
     private boolean restartingLoad;
@@ -694,6 +697,7 @@ public class MainActivity extends AppCompatActivity {
     // A WebView animation can run entirely on the compositor, without an
     // Android scroll or fling to tell the display that the page is moving.
     private void setPlayerFrameRate(boolean moving, boolean performance) {
+        if (thermalLimited) moving = false;
         if (webView == null || isSheet() || Build.VERSION.SDK_INT < 31) return;
         if (!moving && !playerRateRequested) return;
         if (Build.VERSION.SDK_INT >= 35) {
@@ -880,6 +884,7 @@ public class MainActivity extends AppCompatActivity {
         if (activityPaused) {
             return;
         }
+        applyThermalLimit();
         if (!pendingInvokes.isEmpty()) {
             List<String> copy = new ArrayList<>(pendingInvokes);
             pendingInvokes.clear();
@@ -1329,9 +1334,38 @@ public class MainActivity extends AppCompatActivity {
         closeSheetNow("");
     }
 
+    // The listener reports the current status on registration. Keep the
+    // latest value for a page that is still starting or has been recreated.
+    private void watchThermalStatus() {
+        if (Build.VERSION.SDK_INT < 29 || isSheet() || stopThermalWatch != null) return;
+        PowerManager power = getSystemService(PowerManager.class);
+        if (power == null) return;
+        thermalLimited = power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_MODERATE;
+        PowerManager.OnThermalStatusChangedListener listener = status -> {
+            boolean limited = status >= PowerManager.THERMAL_STATUS_MODERATE;
+            if (thermalLimited == limited) return;
+            thermalLimited = limited;
+            if (limited) setPlayerFrameRate(false, false);
+            applyThermalLimit();
+        };
+        try {
+            power.addThermalStatusListener(listener);
+            stopThermalWatch = () -> power.removeThermalStatusListener(listener);
+        } catch (RuntimeException e) {
+            Log.w("glyph", "Thermal status unavailable", e);
+        }
+    }
+
+    private void applyThermalLimit() {
+        if (!pageReady || activityPaused || webView == null || isSheet()) return;
+        webView.evaluateJavascript("window.__glyphThermalLimited=" + thermalLimited
+                + ";window.dispatchEvent(new Event('glyph-thermal'));", null);
+    }
+
     @Override
     protected void onStart() {
         super.onStart();
+        watchThermalStatus();
         if (!countedVisible) {
             countedVisible = true;
             visibleActivities++;
@@ -1393,6 +1427,14 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         activityPaused = true;
+        if (stopThermalWatch != null) {
+            try {
+                stopThermalWatch.run();
+            } catch (RuntimeException e) {
+                Log.w("glyph", "Could not remove thermal listener", e);
+            }
+            stopThermalWatch = null;
+        }
         setPlayerFrameRate(false, false);
         if (countedVisible) {
             countedVisible = false;

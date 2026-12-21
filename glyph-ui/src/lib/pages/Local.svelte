@@ -14,6 +14,7 @@
   import { cubicOut } from "svelte/easing";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
+  import { isFolderSong } from "../local-here.svelte";
   import { t, tf } from "../i18n.svelte";
   import { ink } from "../ui.svelte";
   import Button from "../components/Button.svelte";
@@ -86,7 +87,7 @@
   });
 
   const hasSongs = $derived(page.total > 0);
-  const here = $derived(!!app.player.current?.id.startsWith("file:"));
+  const here = $derived(isFolderSong(app.player.current));
   const nSongs = (n: number) => tf("common.n_songs", { n });
   /** "7 folders · 45 songs", or only the songs when there is no subfolder. */
   const dirSub = (d: { count: number; folders?: number }) =>

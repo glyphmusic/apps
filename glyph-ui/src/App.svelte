@@ -37,7 +37,7 @@
   import Logo from "./lib/brand/Logo.svelte";
   import { applyTheme } from "./lib/theme";
   import { activeLooks, applyLooks } from "./lib/skin";
-  import { watchWindowActivity } from "./lib/window-activity.svelte";
+  import { activity, watchWindowActivity } from "./lib/window-activity.svelte";
   import { fx, setUiSuspended, watchMotion, startRevealClock, suspendBackground } from "./lib/ui.svelte";
   import { installKeys } from "./lib/keys";
   import { installShakeFeedback } from "./lib/feedback";
@@ -167,7 +167,7 @@
   const audioEnabled = $derived(app.ready && app.config.taste?.enabled !== false && !app.config.visuals.performance_mode);
   const sampling = $derived.by(() => {
     const p = app.player;
-    return audioEnabled && !mini && !share && p.status === "playing" && p.current && !p.preview && !p.audio_fx
+    return audioEnabled && !activity.thermalLimited && !mini && !share && p.status === "playing" && p.current && !p.preview && !p.audio_fx
       ? JSON.stringify([profileScope, p.current.source, p.current.id]) : "";
   });
   $effect(() => {
@@ -324,7 +324,7 @@
   const looksPaused = $derived(music || (app.settingsOpen && app.settingsPage === "plugins") || !!pl.confirm);
   $effect(() => {
     const looks = app.config && !looksPaused ? activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own) : [];
-    applyLooks(looks, app.config?.visuals.performance_mode);
+    applyLooks(looks, !!app.config?.visuals.performance_mode || activity.thermalLimited);
   });
   // A look's startup animation plays from the next start on (looks arrive
   // after it began). Saved right away, also on Settings > Plugins, so a
@@ -354,7 +354,7 @@
     applyTheme(app.config.visuals.theme, app.config.ui.text_scale, app.config.ui.font, app.config.ui.icon_style);
     // Performance mode: no decode effects, placeholder characters stand
     // still, no blur behind panels.
-    const perf = !!app.config.visuals.performance_mode;
+    const perf = !!app.config.visuals.performance_mode || activity.thermalLimited;
     // Reduced motion: the loading effect starts off until it is switched on by hand.
     fx.ascii = app.config.visuals.ascii_effects && (!fx.reduce || app.asciiFxChosen);
     fx.still = perf;

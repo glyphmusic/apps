@@ -1,5 +1,8 @@
 # Unreleased
 
+- Windows can reload the affected window if its renderer crashes during playback. Glyph also lets WebView2 manage its JavaScript heap while keeping the desktop RAM budget ([#113](https://github.com/glyphmusic/apps/issues/113)).
+- Songs from CSV and other playlist exports can play online again. Previously imported playlists work without importing them again ([#112](https://github.com/glyphmusic/apps/issues/112)).
+- Glyph draws the default background more efficiently on phones. When Android reports heat stress, Glyph pauses animated backgrounds and audio analysis for recommendations until the phone cools down ([#111](https://github.com/glyphmusic/apps/issues/111)).
 - Guests hear full songs from enabled providers first. When no match is available, Glyph uses the visible YouTube player. Music downloads through a Glyph server require sign-in.
 
 # Glyph 0.20.7 - 2026-12-21

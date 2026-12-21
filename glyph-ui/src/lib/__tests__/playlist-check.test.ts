@@ -3,6 +3,7 @@ import { trackKey, type Track } from "../api/types";
 import { clearPlaylistScroll, playlistScroll, revealPlaylistEntry, rowLocated, triggerPlayingFlash } from "../state/list-nav.svelte";
 import { inspectPlaylist } from "../pages/lists/doctor";
 import { CheckFeedback } from "../pages/lists/doctor-feedback.svelte";
+import { isElsewhere, localHereNow } from "../local-here.svelte";
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock("../api/backend", () => ({ backend: () => ({ call }) }));
@@ -13,6 +14,17 @@ afterEach(() => {
   call.mockReset();
   clearPlaylistScroll();
   triggerPlayingFlash(null);
+});
+
+it("keeps saved playlist imports playable while missing audio files stay unavailable", async () => {
+  const row: Track = { ...song, source: "musicbrainz", id: "file:1" };
+  const imported = { ...row, id: "import:abc" };
+  const folder = { ...row, id: "file:12345678901234567890" };
+  const local = { ...row, id: "local:1" };
+  call.mockResolvedValueOnce([]);
+  await localHereNow([row, imported, folder, local]);
+  expect(call).toHaveBeenCalledWith("local_here", { tracks: [folder, local] });
+  expect([row, imported, folder, local].map(isElsewhere)).toEqual([false, false, true, true]);
 });
 
 it("reveals only the reported occurrence after sorting and clearing an obstructing filter", async () => {

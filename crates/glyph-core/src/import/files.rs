@@ -16,17 +16,21 @@ pub struct ParsedList {
     pub tracks: Vec<Track>,
 }
 
-fn mk(source: ProviderId, idx: usize, title: &str, artist: &str, album: Option<&str>, dur: Option<u64>) -> Option<Track> {
+fn mk(title: &str, artist: &str, album: Option<&str>, dur: Option<u64>) -> Option<Track> {
     let (title, artist) = (title.trim(), artist.trim());
     if title.is_empty() {
         return None;
     }
+    // Reserve file: for audio on disk. A row number also collides with
+    // unrelated songs in other playlists, so identify the recording instead.
+    let album = album.map(str::trim).filter(|s| !s.is_empty());
+    let key = format!("{title}\0{artist}\0{}\0{}", album.unwrap_or_default(), dur.unwrap_or_default());
     Some(Track {
-        id: format!("file:{idx}"),
-        source,
+        id: format!("import:{}", crate::paths::hash_hex(&key)),
+        source: ProviderId::MusicBrainz,
         title: title.to_string(),
         artist: if artist.is_empty() { "Unknown".into() } else { artist.to_string() },
-        album: album.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+        album: album.map(str::to_string),
         duration_ms: dur.filter(|d| *d > 0),
         cover_url: None,
         isrc: None,
@@ -90,7 +94,7 @@ pub fn parse_txt(text: &str, name: &str) -> anyhow::Result<ParsedList> {
             .or_else(|| line.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(") "))
             .unwrap_or(line);
         let (artist, title) = split_artist_title(stripped);
-        if let Some(t) = mk(ProviderId::MusicBrainz, tracks.len(), &title, &artist, None, None) {
+        if let Some(t) = mk(&title, &artist, None, None) {
             tracks.push(t);
         }
     }
@@ -203,14 +207,12 @@ pub fn parse_csv(text: &str, name: &str) -> anyhow::Result<ParsedList> {
     let get = |row: &Vec<String>, c: Option<usize>| c.and_then(|i| row.get(i)).map(|s| s.trim().to_string());
     let mut tracks = Vec::new();
     let mut spotify_ids = false;
-    for (n, row) in rows.iter().enumerate().skip(1) {
+    for row in rows.iter().skip(1) {
         let d = get(row, dur)
             .and_then(|s| s.parse::<u64>().ok())
             .or_else(|| get(row, dur_s).and_then(|s| s.parse::<f64>().ok()).map(|s| (s * 1000.0) as u64));
         let a = get(row, artist).unwrap_or_default().replace(";", ", ");
         let Some(mut t) = mk(
-            ProviderId::MusicBrainz,
-            n,
             &get(row, Some(title)).unwrap_or_default(),
             &a,
             get(row, album).as_deref(),
@@ -242,14 +244,14 @@ fn s(v: &Value, keys: &[&str]) -> Option<String> {
     keys.iter().find_map(|k| v.get(*k).and_then(Value::as_str)).map(str::to_string)
 }
 
-fn spotify_entry(v: &Value, idx: usize) -> Option<Track> {
+fn spotify_entry(v: &Value) -> Option<Track> {
     // Playlist items: {"track": {...}}; library: {"artist","album","track","uri"};
     // streaming history: {"artistName","trackName","msPlayed"}.
     let inner = v.get("track").filter(|t| t.is_object()).unwrap_or(v);
     let title = s(inner, &["trackName", "track", "name", "master_metadata_track_name"])?;
     let artist = s(inner, &["artistName", "artist", "master_metadata_album_artist_name"]).unwrap_or_default();
     let album = s(inner, &["albumName", "album", "master_metadata_album_album_name"]);
-    let mut t = mk(ProviderId::MusicBrainz, idx, &title, &artist, album.as_deref(), None)?;
+    let mut t = mk(&title, &artist, album.as_deref(), None)?;
     if let Some(uri) = s(inner, &["trackUri", "uri", "spotify_track_uri"]) {
         if let Some(id) = uri.strip_prefix("spotify:track:") {
             t.source = ProviderId::Spotify;
@@ -272,8 +274,8 @@ pub fn parse_spotify_json_lists(text: &str, name: &str) -> anyhow::Result<Vec<Pa
                 .unwrap_or_else(|| if pls.len() == 1 { name.to_string() } else { format!("{name} #{}", pi + 1) });
             let mut tracks = Vec::new();
             let mut seen = std::collections::HashSet::new();
-            for (i, it) in pl.get("items").and_then(Value::as_array).into_iter().flatten().enumerate() {
-                if let Some(t) = spotify_entry(it, i) {
+            for it in pl.get("items").and_then(Value::as_array).into_iter().flatten() {
+                if let Some(t) = spotify_entry(it) {
                     if seen.insert(crate::dedupe::track_key(&t)) {
                         tracks.push(t);
                     }
@@ -315,13 +317,13 @@ pub fn parse_spotify_json(text: &str, name: &str) -> anyhow::Result<ParsedList> 
             }
         }
         for pl in pls {
-            for (i, it) in pl.get("items").and_then(Value::as_array).into_iter().flatten().enumerate() {
-                push(spotify_entry(it, i), &mut tracks);
+            for it in pl.get("items").and_then(Value::as_array).into_iter().flatten() {
+                push(spotify_entry(it), &mut tracks);
             }
         }
     } else if let Some(arr) = v.get("tracks").and_then(Value::as_array).or_else(|| v.as_array()) {
-        for (i, it) in arr.iter().enumerate() {
-            push(spotify_entry(it, i), &mut tracks);
+        for it in arr {
+            push(spotify_entry(it), &mut tracks);
         }
     } else {
         return Err(anyhow::anyhow!("unrecognised Spotify JSON export"));
@@ -345,10 +347,9 @@ pub fn parse_m3u(text: &str, name: &str) -> ParsedList {
         } else if line.starts_with('#') {
             continue;
         } else {
-            let idx = tracks.len();
             let (disp, dur) = pending.take().unwrap_or_else(|| (name_from_path(line), None));
             let (artist, title) = split_artist_title(&disp);
-            if let Some(t) = mk(ProviderId::MusicBrainz, idx, &title, &artist, None, dur) {
+            if let Some(t) = mk(&title, &artist, None, dur) {
                 tracks.push(t);
             }
         }
@@ -401,7 +402,7 @@ pub fn parse_xspf(text: &str, name: &str) -> ParsedList {
         let creator = tag_text(block, "creator").unwrap_or_default();
         let title = tag_text(block, "title").unwrap_or_default();
         let album = tag_text(block, "album");
-        if let Some(t) = mk(ProviderId::MusicBrainz, tracks.len(), &title, &creator, album.as_deref(), dur) {
+        if let Some(t) = mk(&title, &creator, album.as_deref(), dur) {
             tracks.push(t);
         }
         rest = &after[end + 8..];
@@ -436,6 +437,10 @@ mod tests {
         let semi = "title;artist\n\"Multi\nline\";Band\nPlain;Other\n";
         let l3 = parse_csv(semi, "x").unwrap();
         assert_eq!((l3.tracks.len(), l3.tracks[0].title.as_str()), (2, "Multi\nline"));
+        let moved = parse_csv("Track name,Artist name\nPlain,Other\n", "y").unwrap();
+        assert!(moved.tracks[0].id.starts_with("import:"));
+        assert_eq!(moved.tracks[0].id, l3.tracks[1].id);
+        assert_ne!(moved.tracks[0].id, l3.tracks[0].id);
         assert!(parse_csv("foo,bar\n1,2\n", "x").is_err());
     }
 

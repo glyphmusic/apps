@@ -388,7 +388,8 @@ export function applyLooks(looks: PluginLook[], performanceMode = false) {
   }
   // Keep the parsed sheet and running animations when settings change.
   const css = [...faces, ...sheets.map((l) => `/* plugin: ${l.plugin} */\n${l.css}`)].join("\n\n");
-  const fps = animationFps(performanceMode);
+  const thermalLimited = (window as Window & { __glyphThermalLimited?: boolean }).__glyphThermalLimited === true;
+  const fps = animationFps(performanceMode || thermalLimited);
   if (styleEl.isConnected && styleEl.dataset.fps === String(fps) && styleEl.textContent === css) return;
   styleEl.dataset.fps = String(fps);
   document.head.appendChild(styleEl);

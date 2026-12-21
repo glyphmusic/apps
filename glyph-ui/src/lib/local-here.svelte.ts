@@ -22,8 +22,15 @@ const askedAt = new Map<string, number>();
 let pending = new Map<string, Track>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+export function isFolderSong(t: Track | null | undefined): boolean {
+  if (!t?.id.startsWith("file:")) return false;
+  // Older playlist imports used file:<row>. Real folder IDs have a
+  // 20-character path hash, even when every digit happens to be decimal.
+  return t.source !== "musicbrainz" || !/^file:\d{1,19}$/.test(t.id);
+}
+
 export function isLocalSong(t: Track | null | undefined): boolean {
-  return !!t && (t.id.startsWith("file:") || t.id.startsWith("local:"));
+  return !!t && (t.id.startsWith("local:") || isFolderSong(t));
 }
 
 /** A local song whose file is not on this device (false until the core answered). */

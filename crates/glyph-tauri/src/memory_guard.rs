@@ -2,8 +2,8 @@
 //! (`glyph.exe` and all child `msedgewebview2.exe` processes).
 //!
 //! Combines three complementary layers:
-//! 1. Chromium/WebView2 startup caps (`--js-flags=--max-old-space-size=128`,
-//!    process/cache limits) set before Tauri initializes WebView2.
+//! 1. Chromium/WebView2 startup caps and cache limits set before Tauri
+//!    initializes WebView2.
 //! 2. Proactive in-app + WebView2 cache shedding (`Core::trim_memory` and
 //!    `ICoreWebView2_19::SetMemoryUsageTargetLevel(LOW)`) under pressure.
 //!    A background window can also shed renderer caches without trimming audio.
@@ -31,7 +31,9 @@ const RELEASE_HYSTERESIS_BYTES: usize = 290 * 1024 * 1024;
 
 #[cfg(any(windows, test))]
 const DEFAULT_BROWSER_ARGS: &[(&str, &str)] = &[
-    ("--js-flags=", "--js-flags=--max-old-space-size=128"),
+    // The old 128 MiB cap was too small for large libraries and could kill the
+    // renderer. Keep a bound that leaves room for the rest of the 500 MiB tree.
+    ("--js-flags=", "--js-flags=--max-old-space-size=256"),
     ("--renderer-process-limit=", "--renderer-process-limit=2"),
     ("--disk-cache-size=", "--disk-cache-size=33554432"),
     ("--media-cache-size=", "--media-cache-size=16777216"),
@@ -657,7 +659,7 @@ mod tests {
     #[test]
     fn merge_browser_args_adds_missing_flags_and_preserves_existing() {
         let empty = merge_browser_args("");
-        assert!(empty.contains("--js-flags=--max-old-space-size=128"));
+        assert!(empty.contains("--js-flags=--max-old-space-size=256"));
         assert!(empty.contains("--renderer-process-limit=2"));
         assert!(empty.contains("--disk-cache-size=33554432"));
         assert!(empty.contains("--media-cache-size=16777216"));
@@ -665,7 +667,7 @@ mod tests {
 
         let custom = merge_browser_args("--js-flags=--max-old-space-size=96 --foo=bar");
         assert!(custom.contains("--js-flags=--max-old-space-size=96"));
-        assert!(!custom.contains("--max-old-space-size=128"));
+        assert!(!custom.contains("--max-old-space-size=256"));
         assert!(custom.contains("--foo=bar"));
         assert!(custom.contains("--renderer-process-limit=2"));
     }

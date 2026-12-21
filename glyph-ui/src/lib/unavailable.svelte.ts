@@ -5,6 +5,7 @@
 import { backend } from "./api/backend";
 import { trackKey, type Track } from "./api/types";
 import { netDown } from "./net.svelte";
+import { isLocalSong } from "./local-here.svelte";
 
 const QUERY_TTL_MS = 2 * 60_000;
 const BATCH_DELAY_MS = 60;
@@ -20,7 +21,7 @@ let pending = new Map<string, Track>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 function isLocalTrack(t: Track): boolean {
-  return t.id.startsWith("local:") || t.id.startsWith("import:") || t.id.startsWith("file:");
+  return isLocalSong(t) || t.id.startsWith("import:");
 }
 
 export function isUnavailable(t: Track | null | undefined): boolean {

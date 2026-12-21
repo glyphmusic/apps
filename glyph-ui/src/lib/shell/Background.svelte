@@ -118,7 +118,7 @@
   const desktopCovered = $derived(
     !app.compact && app.view === "now_playing" && app.npBgMode !== "off" && !!app.player.current && !app.videoMode,
   );
-  const pauseBackground = $derived(app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered || desktopCovered ||
+  const pauseBackground = $derived(activity.thermalLimited || app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered || desktopCovered ||
     (!activity.focused && !!app.config?.visuals.throttle_unfocused));
   $effect(() => { glow?.setPaused(pauseBackground); });
   $effect(() => { if (glow) glow.playing = app.playing; });

@@ -798,11 +798,8 @@ export class Glow {
       this.img = null;
       this.bright = new Float32Array(0);
       this.cols = new Float32Array(0);
+      // draw() sizes the output once it knows whether the characters are visible.
       if (this.opts.solid) this.releaseAsciiBuffer();
-      else {
-        this.asciiEl.width = this.opts.blurField ? this.iw : this.W;
-        this.asciiEl.height = this.opts.blurField ? this.ih : this.H;
-      }
       this.solidKey = "";
       return;
     }
@@ -1008,8 +1005,15 @@ export class Glow {
     // GPU: hand the numbers over; the graphics card does every cell.
     if (this.gpuOn) {
       const { iw, ih } = this, aspect = this.W / this.H;
-      const W = blur ? iw : this.W, H = blur ? ih : this.H;
-      if (this.asciiEl.width !== W || this.asciiEl.height !== H) { this.asciiEl.width = W; this.asciiEl.height = H; }
+      // On phones with no visible characters the final pass only stretches
+      // the light. Let the compositor scale it like the CPU canvas.
+      const fieldOnly = blur > 0 || (o.compact && charsK === 0);
+      const W = fieldOnly ? iw : this.W, H = fieldOnly ? ih : this.H;
+      if (this.asciiEl.width !== W || this.asciiEl.height !== H) {
+        this.asciiEl.width = W;
+        this.asciiEl.height = H;
+        this.asciiEl.style.imageRendering = fieldOnly ? "auto" : "";
+      }
       const pr: [Ramp, Ramp] = prev ?? [cool, warm];
       this.lumSolid = -1;
       const cf: CellFrame = { preset: this.preset, prevPreset: this.prevPreset, presetT: prev ? presetT : 1, cool, warm, prev, m, t, sh, level, density, threshold, aspect, iw, ih };
@@ -1029,7 +1033,7 @@ export class Glow {
         });
         if (!this.gpuChecked && ++this.gpuFrames >= 2) {
           this.gpuChecked = true;
-          why = verifyGpu(this.fgpu!, cf, H, blur ? 1 : this.pitch);
+          why = verifyGpu(this.fgpu!, cf, H, fieldOnly ? 1 : this.pitch);
         }
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);
