@@ -3,6 +3,7 @@ import type {
   Release, ReleaseKind, SearchResults, TasteThemeResponse, Track,
 } from "./types";
 import { primaryArtist, trackKey } from "./types";
+import { mergeArtistPage } from "../state/artist-cache";
 import { privateCountsLate } from "./private-listen";
 import type { Handler } from "./web";
 import { server, type SearchEvent } from "./web-server";
@@ -81,11 +82,13 @@ export class WebDiscovery {
   private search: { query: string; page: number; results: SearchResults; abort: AbortController } | null = null;
   private home: { at: number; feeds: HomeFeeds } | null = null;
   private artists = new Map<string, ArtistPage>();
+  private artistRetryAt = new Map<string, number>();
   private artistRequests = new Map<string, Promise<ArtistPage>>();
   private artistMetaCache = new Map<string, ArtistMetaItem & { savedAt?: number }>(loadWebArtistMeta());
 
   clearArtistPages() {
     this.artists.clear();
+    this.artistRetryAt.clear();
     this.artistRequests = new Map();
   }
   cachedArtist(key: string) { return this.artists.get(key); }
@@ -365,7 +368,7 @@ export class WebDiscovery {
     const k = norm(name);
     if (!k) return { name, tracks: [], loading: false, similar: [], releases: [], info: null };
     const hit = this.artists.get(k);
-    if (hit) return hit;
+    if (hit && Date.now() < (this.artistRetryAt.get(k) ?? Infinity)) return hit;
     // Hover, playback and navigation can all request the same page at once.
     const pending = this.artistRequests.get(k);
     if (pending) return pending;
@@ -382,6 +385,11 @@ export class WebDiscovery {
   private async loadArtistPage(name: string, k: string, current: () => boolean): Promise<ArtistPage> {
     const infoRes = await server.artist(name, this.config.language || "en").catch(() => null);
     if (!current()) return this.artistPage(name);
+    const previous = this.artists.get(k);
+    if (previous && !infoRes) {
+      this.artistRetryAt.set(k, Date.now() + 60_000);
+      return previous;
+    }
     const tracks = infoRes?.top ?? [];
     const similarArtists: ArtistMetaItem[] = (infoRes?.similar_artists ?? []).filter((a) => norm(a.name) !== k);
     for (const sim of similarArtists) {
@@ -457,7 +465,7 @@ export class WebDiscovery {
       });
       saveWebArtistMetaSoon(this.artistMetaCache);
     }
-    const page: ArtistPage = {
+    let page: ArtistPage = {
       name: info.name || name,
       tracks,
       loading: false,
@@ -485,6 +493,9 @@ export class WebDiscovery {
       info.total_songs ??= page.tracks.length || null;
       info.total_releases ??= page.releases.length || null;
     }
+    if (previous) page = mergeArtistPage(previous, page);
+    if (info.bio?.trim() && infoRes?.catalog_complete !== false) this.artistRetryAt.delete(k);
+    else this.artistRetryAt.set(k, Date.now() + (infoRes ? 5 * 60_000 : 60_000));
     this.artists.set(k, page);
     // Recommendations are optional. A slow provider must not hold up playback
     // or the rest of the profile, or repopulate a cleared cache.

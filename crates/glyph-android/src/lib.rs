@@ -34,9 +34,8 @@ static URL_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 static LAST_JAM_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// "Pause when other apps play" as last handed to the playback service (0 unknown, 1 off, 2 on).
 static LAST_PAUSE_FOR_OTHERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-/// Last media player buttons sent to Java (choice, shuffle, repeat), 0 = none yet.
+/// Last media player buttons sent to Java (choice, shuffle, repeat, speed), 0 = none yet.
 static LAST_MEDIA_BUTTONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static MEDIA_SPEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1.0f32.to_bits());
 /// Waits for the file picker's answer (`nativeFilePicked`).
 static PICK: Mutex<Option<flume::Sender<Option<String>>>> = Mutex::new(None);
 /// Error of `pick_folders` the page turns into its own message.
@@ -378,13 +377,7 @@ impl Host for AndroidHost {
                         glyph_app::storage::download_tracks(core, vec![track], false);
                     }
                 }
-                MediaKeyEvent::SpeedUp | MediaKeyEvent::SlowDown => {
-                    let delta = if matches!(ev, MediaKeyEvent::SpeedUp) { 0.1 } else { -0.1 };
-                    let old = f32::from_bits(MEDIA_SPEED.load(std::sync::atomic::Ordering::Relaxed));
-                    let speed = (old + delta).clamp(0.5, 2.0);
-                    MEDIA_SPEED.store(speed.to_bits(), std::sync::atomic::Ordering::Relaxed);
-                    if let Some(player) = &core.player { player.set_speed(speed); }
-                }
+                MediaKeyEvent::CycleSpeed => glyph_app::system::cycle_media_speed(core),
                 MediaKeyEvent::SeekTo(ms) => core.seek(ms as f64 / 1000.0),
                 MediaKeyEvent::Volume(v) => core.set_volume(f32::from(v) / 100.0),
             }
@@ -427,11 +420,17 @@ impl Host for AndroidHost {
                     glyph_core::config::MediaButton::Download => 2,
                     glyph_core::config::MediaButton::Shuffle => 4,
                     glyph_core::config::MediaButton::Repeat => 8,
-                    glyph_core::config::MediaButton::SpeedUp => 16,
-                    glyph_core::config::MediaButton::SlowDown => 32,
+                    glyph_core::config::MediaButton::Speed => 16,
                 }
             });
-            let shuffle = st.queue.shuffle();
+            let shuffle: i32 = if !st.queue.shuffle() {
+                0
+            } else {
+                match st.queue.shuffle_mode() {
+                    glyph_core::queue::ShuffleMode::Random => 1,
+                    glyph_core::queue::ShuffleMode::Smart => 2,
+                }
+            };
             let repeat_str = glyph_app::dto::repeat_name(st.queue.repeat());
             let discord_direct_id = (st.config.integrations.discord_presence
                 && st.config.integrations.discord_mobile_mode.trim() == "direct")
@@ -457,14 +456,19 @@ impl Host for AndroidHost {
             "one" => 2,
             _ => 0,
         };
-        let code = 1 + media_buttons + (u32::from(shuffle) << 8) + ((repeat as u32) << 10);
+        let speed = if media_buttons & 16 != 0 {
+            glyph_app::system::MediaSpeed::from_fx(core.player_dto().audio_fx.unwrap_or_default()) as i32
+        } else {
+            0
+        };
+        let code = 1 + media_buttons + ((shuffle as u32) << 8) + ((repeat as u32) << 10) + ((speed as u32) << 12);
         if LAST_MEDIA_BUTTONS.swap(code, std::sync::atomic::Ordering::AcqRel) != code {
             with_playback("media buttons", |env, class, _| {
                 env.call_static_method(
                     class,
                     jni_str!("coreMediaButtons"),
-                    jni_sig!("(IZI)V"),
-                    &[JValue::Int(media_buttons as i32), JValue::Bool(shuffle.into()), JValue::Int(repeat)],
+                    jni_sig!("(IIII)V"),
+                    &[JValue::Int(media_buttons as i32), JValue::Int(shuffle), JValue::Int(repeat), JValue::Int(speed)],
                 )?;
                 Ok(())
             });
@@ -1224,8 +1228,7 @@ pub extern "system" fn Java_app_glyph_PlaybackService_nativeMediaKey<'local>(
         7 => MediaKeyEvent::Shuffle,
         8 => MediaKeyEvent::Repeat,
         9 => MediaKeyEvent::Download,
-        10 => MediaKeyEvent::SpeedUp,
-        11 => MediaKeyEvent::SlowDown,
+        10..=12 => MediaKeyEvent::CycleSpeed,
         _ => return,
     };
     glyph_audio::media_keys::push_event(ev);

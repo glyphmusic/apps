@@ -586,9 +586,8 @@ pub enum MediaKeyEvent {
     Repeat,
     /// Save the current song for offline playback.
     Download,
-    /// Increase or decrease the current song's playback speed.
-    SpeedUp,
-    SlowDown,
+    /// Cycle through the common playback speed presets.
+    CycleSpeed,
     /// Jump to this point of the song, in milliseconds (the phone's media
     /// player or the system's seek bar was dragged).
     SeekTo(u64),

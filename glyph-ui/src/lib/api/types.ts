@@ -362,7 +362,7 @@ export interface Library {
 
 export type RepeatMode = "off" | "all" | "one";
 export type ShuffleStyle = "off" | "smart" | "random";
-export type MediaButton = "like" | "download" | "shuffle" | "repeat" | "speed_up" | "slow_down";
+export type MediaButton = "like" | "download" | "shuffle" | "repeat" | "speed";
 export type Status = "idle" | "loading" | "playing" | "paused" | "error";
 
 export interface AudioFxWire {

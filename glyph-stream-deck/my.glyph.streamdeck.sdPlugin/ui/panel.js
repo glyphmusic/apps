@@ -9,6 +9,7 @@ const DE = {
   "Not set": "Nicht gesetzt",
   "Pick two to switch between them. Without a choice, the key goes through all outputs.": "Wähle zwei, um zwischen ihnen zu wechseln. Ohne Auswahl geht die Taste alle Ausgaben durch.",
   Playlist: "Playlist",
+  "Show playlist cover": "Playlist-Cover anzeigen",
   Shuffle: "Zufall",
   "Open Glyph and turn on Settings > Integrations > Stream Deck.": "Öffne Glyph und schalte Einstellungen > Integrationen > Stream Deck ein.",
 };
@@ -31,7 +32,10 @@ function show() {
 function save(f) {
   settings[f.dataset.key] = f.type === "checkbox" ? f.checked : f.value;
   // The key shows the playlist's name.
-  if (lists === "playlists" && f.tagName === "SELECT") settings.name = f.value ? f.selectedOptions[0].textContent : "";
+  if (lists === "playlists" && f.tagName === "SELECT") {
+    settings.name = f.value ? f.selectedOptions[0].textContent : "";
+    settings.cover = f.value ? (f.selectedOptions[0].dataset.cover || "") : "";
+  }
   send({ event: "setSettings", context: uuid, payload: settings });
 }
 
@@ -40,7 +44,7 @@ function fill(options) {
     const saved = settings[f.dataset.key];
     // A picked device that is unplugged right now stays in the list.
     const all = !saved || options.some(([v]) => v === saved) ? options : [...options, [saved, settings.name && lists === "playlists" ? settings.name : saved]];
-    f.replaceChildren(...[["", t("Not set")], ...all].map(([v, label]) => new Option(label, v)));
+    f.replaceChildren(...[["", t("Not set")], ...all].map(([v, label, cover]) => { const o = new Option(label, v); if (cover) o.dataset.cover = cover; return o; }));
   }
   show();
 }
@@ -74,6 +78,6 @@ window.connectElgatoStreamDeckSocket = (port, id, register, info, actionInfo) =>
     if (off) off.hidden = m.payload.connected;
     if (!m.payload.connected) setTimeout(ask, 3000);
     if (m.payload.outputs) fill([["@default", t("System default")], ...m.payload.outputs.outputs.map((o) => [o.name, o.name])]);
-    if (m.payload.playlists) fill(m.payload.playlists.map((p) => [p.id, p.name]));
+    if (m.payload.playlists) fill(m.payload.playlists.map((p) => [p.id, p.name, p.cover]));
   };
 };

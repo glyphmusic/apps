@@ -308,7 +308,7 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
             "backgrounds": backgrounds,
             "contrasts": ["auto", "light", "dark"],
             "channels": ["mono", "stereo", "spatial"],
-            "media_buttons": ["like", "download", "shuffle", "repeat", "speed_up", "slow_down"],
+            "media_buttons": ["like", "download", "shuffle", "repeat", "speed"],
             "text_size": { "min": 0.9, "max": 1.3 },
             "languages": langs,
             "themes": themes,
@@ -590,7 +590,7 @@ pub(super) fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, in
                 Some("modes") => json!(["shuffle", "repeat"]),
                 _ => v.clone(),
             };
-            cfg.playback.media_buttons = serde_json::from_value(value).map_err(|_| "Invalid playback.media_buttons (use an array of like, download, shuffle, repeat, speed_up or slow_down).".to_string())?;
+            cfg.playback.media_buttons = glyph_core::config::deserialize_media_buttons(value).map_err(|_| "Invalid playback.media_buttons (use an array of like, download, shuffle, repeat or speed).".to_string())?;
             updated.push("playback.media_buttons".into());
         }
     }

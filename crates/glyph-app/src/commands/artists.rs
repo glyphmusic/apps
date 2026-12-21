@@ -7,6 +7,7 @@ use futures::{FutureExt, StreamExt};
 use glyph_core::providers::deezer::Release;
 use glyph_protocol::{SearchEvent, Track};
 use serde_json::{json, Value};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 /// The page as the UI shows it; `info` stays null until the lookup answers.
@@ -81,6 +82,7 @@ fn album_pages() -> &'static crate::page_cache::PageCache {
 
 /// An artist page this young is shown without asking again.
 const ARTIST_FRESH_S: u64 = 30 * 60;
+const ARTIST_PARTIAL_FRESH_S: u64 = 5 * 60;
 /// Older ones still show first while the page loads again behind them.
 const ARTIST_KEEP_S: u64 = 14 * 24 * 3600;
 /// Album track lists rarely change.
@@ -169,8 +171,6 @@ fn preserve_cached_artist_info(fresh: &mut Value, cached: &Value) {
 /// side by side; every part that is ready goes to the UI as an `artist` event.
 /// `quiet`: not remembered in the sidebar (restoring a page or background preload).
 pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value> {
-    let core = core.clone();
-    let backend = core.backend_or_err();
     // The caller selected one profile. Its name can contain credit separators.
     let name = name.trim().to_owned();
     if name.is_empty() {
@@ -188,20 +188,45 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
     }
     let lang = core.st().config.resolved_language().to_string();
     let data_saver = core.st().config.storage.data_saver;
-    // Refresh pages written before the server-side biography fallback was
-    // added. Otherwise a 14-day page cache can keep showing an empty bio.
     let cache_key = format!("v8|{}|{lang}|ds={}", name.to_lowercase(), u8::from(data_saver));
     let cached = artist_pages().get(&cache_key).filter(|(age, _)| *age < ARTIST_KEEP_S);
     if let Some((age, v)) = &cached {
-        if *age < ARTIST_FRESH_S {
+        let has_bio = v["info"]["bio"].as_str().is_some_and(|s| !s.trim().is_empty());
+        let complete = has_bio && v["catalog_complete"] != false;
+        let fresh_for = if complete { ARTIST_FRESH_S } else { ARTIST_PARTIAL_FRESH_S };
+        if *age < fresh_for {
             return Ok(v.clone());
         }
         core.emit("artist", v.clone());
     }
+    // An opening during playback preload still records the visit, but shares
+    // all subsequent work, including image downloads and fallback searches.
+    type Request = tokio::sync::OnceCell<Res<Value>>;
+    static REQUESTS: LazyLock<Mutex<std::collections::HashMap<String, Weak<Request>>>> = LazyLock::new(Default::default);
+    let request = {
+        let mut requests = REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
+        requests.retain(|_, entry| entry.strong_count() > 0);
+        let entry = requests.entry(cache_key.clone()).or_default();
+        entry.upgrade().unwrap_or_else(|| {
+            let request = Arc::new(Request::new());
+            *entry = Arc::downgrade(&request);
+            request
+        })
+    };
+    request
+        .get_or_init(|| load_artist(core.clone(), name, lang, data_saver, cache_key, cached, is_quiet))
+        .await
+        .clone()
+}
+
+async fn load_artist(
+    core: Arc<Core>, name: String, lang: String, data_saver: bool,
+    cache_key: String, cached: Option<(u64, Value)>, is_quiet: bool,
+) -> Res<Value> {
     let refresh = cached.is_some();
     let suppress_partial = refresh || is_quiet;
     // Offline or still starting: the older copy is better than nothing.
-    let b = match (backend, &cached) {
+    let b = match (core.backend_or_err(), &cached) {
         (Ok(b), _) => b,
         (Err(_), Some((_, v))) => return Ok(v.clone()),
         (Err(e), None) => return Err(e),
@@ -227,6 +252,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
     // discography, related artists, service-based verification, total song
     // count) and caches/incrementally updates it for every app.
     let from_server = tokio::time::timeout(Duration::from_secs(10), b.artist_server(&name, &lang)).await.ok().flatten();
+    let catalog_complete = from_server.as_ref().map(|s| s.catalog_complete);
     let server_info = from_server.as_ref().map(|s| glyph_core::artist::ServerArtistInfo {
         bio: s.bio.clone(),
         url: s.url.clone(),
@@ -325,10 +351,23 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
             p.releases = s.releases.into_iter().map(|r| server_release(r, &name)).collect();
             have_releases = true;
         }
-        drop(p);
-        if have_songs || have_stats || have_similar || have_releases {
-            // Also for a quiet preload (hover card): it waits for the text.
-            artist_event(&core, &page, refresh);
+        if let Some((_, old)) = &cached {
+            // An open About dialog should receive new text before the local
+            // artwork downloads or the fallback song search have completed.
+            if old["info"]["bio"].as_str().is_none_or(|b| b.trim().is_empty())
+                && s.bio.as_deref().is_some_and(|b| !b.trim().is_empty())
+            {
+                let mut preview = old.clone();
+                preview["info"]["bio"] = json!(s.bio);
+                if !p.links.is_empty() {
+                    preview["info"]["links"] = json!(p.links);
+                }
+                drop(p);
+                core.emit("artist", preview);
+            }
+        } else {
+            drop(p);
+            artist_event(&core, &page, false);
         }
     }
     // Load the discography once alongside search. The song fallback can join
@@ -364,8 +403,11 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
                         }
                     }
                     if changed {
-                        lock().tracks = found.clone();
-                        artist_event(&core, &page, suppress_partial);
+                        let mut p = lock();
+                        let first = p.tracks.is_empty();
+                        p.tracks = found.clone();
+                        drop(p);
+                        artist_event(&core, &page, refresh || (is_quiet && !first));
                     }
                 }
                 SearchEvent::Done => break,
@@ -515,6 +557,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         p.info_loading = false;
     }
     let mut v = lock().json();
+    v["catalog_complete"] = json!(catalog_complete);
     if let Some((_, old)) = &cached {
         preserve_cached_artist_info(&mut v, old);
     }

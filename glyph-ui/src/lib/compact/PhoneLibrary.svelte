@@ -31,7 +31,10 @@
     return "list";
   }
   let viewMode = $state<LibraryView>(initialLibraryView());
-  const coverSize = $derived(viewMode === "tiles" ? 104 : viewMode === "cards" ? 76 : 56);
+  let stageWidth = $state(0);
+  // Two columns, minus the slot padding, column gap and each button's padding.
+  const tileSize = $derived(stageWidth ? (stageWidth - 2 * 12 - 8) / 2 - 2 * 8 : 160);
+  const coverSize = $derived(viewMode === "tiles" ? tileSize : viewMode === "cards" ? 76 : 56);
   function setViewMode(next: LibraryView) {
     viewMode = next;
     try { localStorage.setItem(LIBRARY_VIEW_KEY, next); } catch { /* ignore storage failures */ }
@@ -175,7 +178,7 @@
   </div>
 {/if}
 {#if folder}{@render viewPicker()}{/if}
-<div data-part="library" class="stage view-{viewMode}" bind:this={stageEl}>
+<div data-part="library" class="stage view-{viewMode}" bind:this={stageEl} bind:clientWidth={stageWidth}>
   {#key `${f}:${folder?.id ?? ""}`}
     <div
       class="slot"
@@ -255,7 +258,6 @@
   .invw:has(:global(.invites)) { margin-bottom: 10px; }
   .view-tiles .slot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 12px; }
   .view-tiles .lr { display: flex; flex-direction: column; align-items: stretch; gap: 7px; padding: 8px; min-width: 0; }
-  .view-tiles .lr > :global(.tile), .view-tiles .lr > :global(.cv-wrap), .view-tiles .lr > :global(.artist-wrap) { width: 100% !important; height: auto !important; aspect-ratio: 1; }
   .view-tiles .lcv { width: 100%; height: auto; aspect-ratio: 1; }
   .view-tiles .tx { gap: 2px; padding: 0 2px 2px; }
   .view-tiles .t { font-size: calc(14px * var(--k)); }

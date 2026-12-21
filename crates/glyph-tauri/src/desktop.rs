@@ -597,13 +597,7 @@ pub fn tick(core: &Arc<Core>) {
                     glyph_app::storage::download_tracks(core, vec![track], false);
                 }
             }
-            MediaKeyEvent::SpeedUp | MediaKeyEvent::SlowDown => {
-                let delta = if matches!(k, MediaKeyEvent::SpeedUp) { 0.1 } else { -0.1 };
-                let speed = (glyph_audio::fx::get().speed + delta).clamp(0.5, 2.0);
-                if let Some(player) = &core.player {
-                    player.set_speed(speed);
-                }
-            }
+            MediaKeyEvent::CycleSpeed => glyph_app::system::cycle_media_speed(core),
             MediaKeyEvent::SeekTo(ms) => core.seek(ms as f64 / 1000.0),
             MediaKeyEvent::Volume(_) => {}
         }

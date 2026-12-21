@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Media player button: smart shuffle is on. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9,9C12,12 14,18 18,18H21M3,18h1C9.2,18 12.8,6 18,6H21M18,3l3,3l-3,3M18,15l3,3l-3,3" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,1.5Q5.5,1.5 5.7,2.4Q6.3,5.1 8.8,5.6Q10,6 8.8,6.5Q6.3,7 5.7,9.6Q5,11.4 4.3,9.6Q3.7,7 1.2,6.5Q0,6 1.2,5.6Q3.7,5.1 4.3,2.4Q4.5,1.5 5,1.5Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.5,22a1.5,1.5 0,1 0,3 0a1.5,1.5 0,1 0,-3 0Z" />
+</vector>

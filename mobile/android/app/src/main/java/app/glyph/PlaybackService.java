@@ -96,13 +96,13 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     /** Custom actions / intent actions of configurable extra buttons. */
     private static final String ACTION_LIKE = "app.glyph.LIKE", ACTION_DOWNLOAD = "app.glyph.DOWNLOAD",
             ACTION_SHUFFLE = "app.glyph.SHUFFLE", ACTION_REPEAT = "app.glyph.REPEAT",
-            ACTION_SPEED_UP = "app.glyph.SPEED_UP", ACTION_SLOW_DOWN = "app.glyph.SLOW_DOWN";
+            ACTION_SPEED = "app.glyph.SPEED";
     /** Longest side of the artwork bitmap (the system scales it anyway). */
     private static final int ART_PX = 720;
 
     // Codes for nativeMediaKey (see glyph-android: nativeMediaKey).
     static final int KEY_PLAY = 0, KEY_PAUSE = 1, KEY_TOGGLE = 2, KEY_NEXT = 3, KEY_PREVIOUS = 4, KEY_STOP = 5,
-            KEY_LIKE = 6, KEY_SHUFFLE = 7, KEY_REPEAT = 8, KEY_DOWNLOAD = 9, KEY_SPEED_UP = 10, KEY_SLOW_DOWN = 11;
+            KEY_LIKE = 6, KEY_SHUFFLE = 7, KEY_REPEAT = 8, KEY_DOWNLOAD = 9, KEY_SPEED = 12;
 
     static native void nativeMediaKey(int code);
 
@@ -147,11 +147,19 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private static String title = "", artist = "", coverPath = "";
     private static boolean playing = false, buffering = false, liked = false, jamActive = false;
     private static long positionMs = 0, durationMs = 0;
-    /** Settings > Playback: shuffle + repeat buttons instead of the add button. */
+    /** Settings > Playback: selected extra actions. */
     private static int buttonMask = 1;
-    private static boolean shuffleOn = false;
+    private static int shuffleMode = 0;
+    private static final int[] SHUFFLE_ICONS = {
+        R.drawable.ic_shuffle, R.drawable.ic_shuffle_on, R.drawable.ic_shuffle_smart
+    };
     /** Repeat: 0 off, 1 the whole queue, 2 this song. */
     private static int repeatMode = 0;
+    // Indexed by glyph_app::system::MediaSpeed.
+    private static final int[] SPEED_ICONS = {
+        R.drawable.ic_speed_normal, R.drawable.ic_speed_up, R.drawable.ic_speed_down, R.drawable.ic_speed_custom
+    };
+    private static int speedMode;
     /** Volume of the network device playing now, -1 when the phone plays. */
     private static int remoteVolume = -1;
     private static long volumeKeyAt;
@@ -197,8 +205,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         MAIN.post(() -> setPauseForOthers(on));
     }
 
-    static void coreMediaButtons(int buttons, boolean shuffle, int repeat) {
-        MAIN.post(() -> setButtons(buttons, shuffle, repeat));
+    static void coreMediaButtons(int buttons, int shuffle, int repeat, int speed) {
+        MAIN.post(() -> setButtons(buttons, shuffle, repeat, speed));
     }
 
     static void coreJamActive(Context app, boolean active) {
@@ -277,13 +285,14 @@ public class PlaybackService extends MediaBrowserServiceCompat {
      * From Rust: which extra buttons the media player shows (the add
      * button, or shuffle + repeat) and whether shuffle / repeat are on.
      */
-    static void setButtons(int buttons, boolean shuffle, int repeat) {
-        if (buttonMask == buttons && shuffleOn == shuffle && repeatMode == repeat) {
+    static void setButtons(int buttons, int shuffle, int repeat, int speed) {
+        if (buttonMask == buttons && shuffleMode == shuffle && repeatMode == repeat && speedMode == speed) {
             return;
         }
         buttonMask = buttons;
-        shuffleOn = shuffle;
+        shuffleMode = shuffle;
         repeatMode = repeat;
+        speedMode = speed;
         if (instance != null) {
             instance.apply(false);
         }
@@ -430,10 +439,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                     nativeMediaKey(KEY_REPEAT);
                 } else if (ACTION_DOWNLOAD.equals(action)) {
                     nativeMediaKey(KEY_DOWNLOAD);
-                } else if (ACTION_SPEED_UP.equals(action)) {
-                    nativeMediaKey(KEY_SPEED_UP);
-                } else if (ACTION_SLOW_DOWN.equals(action)) {
-                    nativeMediaKey(KEY_SLOW_DOWN);
+                } else if (ACTION_SPEED.equals(action)) {
+                    nativeMediaKey(KEY_SPEED);
                 }
             }
         });
@@ -676,10 +683,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             nativeMediaKey(KEY_REPEAT);
         } else if (ACTION_DOWNLOAD.equals(action)) {
             nativeMediaKey(KEY_DOWNLOAD);
-        } else if (ACTION_SPEED_UP.equals(action)) {
-            nativeMediaKey(KEY_SPEED_UP);
-        } else if (ACTION_SLOW_DOWN.equals(action)) {
-            nativeMediaKey(KEY_SLOW_DOWN);
+        } else if (ACTION_SPEED.equals(action)) {
+            nativeMediaKey(KEY_SPEED);
         } else {
             MediaButtonReceiver.handleIntent(session, intent);
         }
@@ -733,7 +738,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
         boolean active = playing || buffering || jamActive;
         String key = meta + '\u0000' + playing + '\u0000' + buffering + '\u0000' + liked + '\u0000' + jamActive
-                + '\u0000' + buttonMask + '\u0000' + shuffleOn + '\u0000' + repeatMode;
+                + '\u0000' + buttonMask + '\u0000' + shuffleMode + '\u0000' + repeatMode + '\u0000' + speedMode;
         // Paused (and not in a Jam): the grace timer already runs (or the foreground is gone).
         if (!mustStartForeground && key.equals(notificationKey) && (foreground || !active)) {
             return;
@@ -915,11 +920,10 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private static List<Extra> extraButtons() {
         List<Extra> out = new ArrayList<>();
         if ((buttonMask & 1) != 0) out.add(new Extra(ACTION_LIKE, liked ? "Remove from Liked Songs" : "Add to Liked Songs", liked ? R.drawable.ic_liked : R.drawable.ic_like));
-        if ((buttonMask & 2) != 0) out.add(new Extra(ACTION_DOWNLOAD, "Save for offline playback", android.R.drawable.ic_menu_save));
-        if ((buttonMask & 4) != 0) out.add(new Extra(ACTION_SHUFFLE, shuffleOn ? "Shuffle off" : "Shuffle on", shuffleOn ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle));
+        if ((buttonMask & 2) != 0) out.add(new Extra(ACTION_DOWNLOAD, "Save for offline playback", R.drawable.ic_download));
+        if ((buttonMask & 4) != 0) out.add(new Extra(ACTION_SHUFFLE, shuffleMode == 0 ? "Shuffle on" : shuffleMode == 2 ? "Smart shuffle off" : "Shuffle off", SHUFFLE_ICONS[shuffleMode]));
         if ((buttonMask & 8) != 0) out.add(new Extra(ACTION_REPEAT, repeatMode == 0 ? "Repeat all" : repeatMode == 1 ? "Repeat one" : "Repeat off", repeatMode == 2 ? R.drawable.ic_repeat_one : repeatMode == 1 ? R.drawable.ic_repeat_on : R.drawable.ic_repeat));
-        if ((buttonMask & 16) != 0) out.add(new Extra(ACTION_SPEED_UP, "Speed up", android.R.drawable.ic_media_ff));
-        if ((buttonMask & 32) != 0) out.add(new Extra(ACTION_SLOW_DOWN, "Slow down", android.R.drawable.ic_media_rew));
+        if ((buttonMask & 16) != 0) out.add(new Extra(ACTION_SPEED, "Playback speed", SPEED_ICONS[speedMode]));
         // Android exposes two custom slots beside previous and next.
         return out.size() > 2 ? new ArrayList<>(out.subList(0, 2)) : out;
     }

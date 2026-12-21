@@ -1,3 +1,11 @@
+## 0.20.7 - 2026-12-21
+
+
+- Artist pages load biographies and provider links more reliably, including for cached artists, while catalog previews remain responsive.
+- Android media controls and playback settings now use the correct repeat, shuffle, speed and download options.
+- Stream Deck controls, MCP settings and playback UI handle button choices and state updates consistently.
+- Fixed several desktop, web and mobile playback and artist browsing regressions.
+
 # Changelog
 
 ## 0.20.6 - 2026-12-20

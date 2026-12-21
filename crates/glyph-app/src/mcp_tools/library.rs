@@ -51,8 +51,8 @@ pub(super) fn list_playlists(core: &Arc<Core>) -> Value {
     // `tr` takes the state lock itself: before ours, or Glyph freezes.
     let liked = crate::i18n::tr(core, "library.liked");
     let st = core.st();
-    let mut v = vec![json!({ "id": "liked", "name": liked, "songs": st.library.liked.len() })];
-    v.extend(st.library.playlists.iter().map(|p| json!({ "id": p.id, "name": p.name, "songs": p.tracks.len() })));
+    let mut v = vec![json!({ "id": "liked", "name": liked, "songs": st.library.liked.len(), "cover": null })];
+    v.extend(st.library.playlists.iter().map(|p| json!({ "id": p.id, "name": p.name, "songs": p.tracks.len(), "cover": p.cover.clone() })));
     ok(json!({ "playlists": v }))
 }
 

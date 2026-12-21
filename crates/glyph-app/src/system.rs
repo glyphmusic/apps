@@ -113,6 +113,56 @@ pub fn set_eq_live(core: C, enabled: bool, gains: Vec<f32>) {
     }
 }
 
+/// Matches the Sound menu presets. The discriminants also select Android drawables.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum MediaSpeed {
+    Normal = 0,
+    Fast = 1,
+    Slow = 2,
+    Custom = 3,
+}
+
+impl MediaSpeed {
+    pub fn from_fx(fx: glyph_protocol::playback::AudioFx) -> Self {
+        let mix = if fx.reverb_enabled { fx.reverb_mix } else { 0.0 };
+        if fx.is_neutral() {
+            Self::Normal
+        } else if fx.link_speed_pitch && (fx.speed - 1.25).abs() < 0.005 && mix < 0.005 {
+            Self::Fast
+        } else if fx.link_speed_pitch && (fx.speed - 0.85).abs() < 0.005 && (mix - 0.4).abs() < 0.005 {
+            Self::Slow
+        } else {
+            Self::Custom
+        }
+    }
+}
+
+pub fn cycle_media_speed(core: C) {
+    use glyph_protocol::playback::AudioFx;
+    let player = core.player_dto();
+    let next = match MediaSpeed::from_fx(player.audio_fx.unwrap_or_default()) {
+        MediaSpeed::Normal => AudioFx { speed: 1.25, pitch_st: 3.9, ..AudioFx::default() },
+        MediaSpeed::Fast => AudioFx {
+            speed: 0.85, pitch_st: -2.8, reverb_enabled: true, reverb_mix: 0.4, ..AudioFx::default()
+        },
+        MediaSpeed::Slow => player.current.as_ref().and_then(|track| {
+            let key = glyph_core::dedupe::ui_track_key(track);
+            let st = core.st();
+            let saved = st.config.audio.fx_tracks.get(&key)?;
+            Some(AudioFx {
+                speed: saved.speed,
+                pitch_st: saved.pitch,
+                link_speed_pitch: saved.link,
+                reverb_enabled: saved.reverb > 0,
+                reverb_mix: f32::from(saved.reverb) / 100.0,
+            })
+        }).filter(|fx| fx.is_valid() && MediaSpeed::from_fx(*fx) == MediaSpeed::Custom).unwrap_or_default(),
+        MediaSpeed::Custom => AudioFx::default(),
+    };
+    set_audio_fx(core, next.speed, next.pitch_st, next.link_speed_pitch, next.reverb_enabled, next.reverb_mix);
+}
+
 /// Applies real-time playback effects (speed, pitch, reverb) live.
 pub fn set_audio_fx(
     core: C,

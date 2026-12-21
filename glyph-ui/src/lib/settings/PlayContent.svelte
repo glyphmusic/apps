@@ -44,8 +44,7 @@
     { value: "download", label: t("sp.media_buttons.download") },
     { value: "shuffle", label: t("sp.media_buttons.shuffle") },
     { value: "repeat", label: t("sp.media_buttons.repeat") },
-    { value: "speed_up", label: t("sp.media_buttons.speed_up") },
-    { value: "slow_down", label: t("sp.media_buttons.slow_down") },
+    { value: "speed", label: t("sp.media_buttons.speed") },
   ]);
   function mediaButtons(): MediaButton[] {
     const value = app.config.playback.media_buttons;
@@ -55,6 +54,7 @@
   }
   function toggleMediaButton(button: MediaButton) {
     const selected = mediaButtons();
+    if (!selected.includes(button) && selected.length >= 2) return;
     const next = selected.includes(button) ? selected.filter((item) => item !== button) : [...selected, button];
     app.setConfig((c) => { c.playback.media_buttons = next; });
   }
@@ -151,10 +151,11 @@
         <Row label={t("sp.other_apps_resume")} info={t("sp.other_apps_resume.desc")}>
           <Tog on={app.config.playback.resume_after_others !== false} disabled={app.config.playback.pause_for_others === false} why={t("sp.other_apps.off_why")} onchange={(v) => app.setConfig((c) => { c.playback.resume_after_others = v; })} label={t("sp.other_apps_resume")} />
         </Row>
-        <Row label={t("sp.media_buttons")} info={`${t("sp.media_buttons.desc")} ${t("sp.media_buttons.first_two")}`}>
+        <Row label={t("sp.media_buttons")} info={t("sp.media_buttons.desc")}>
           <div class="media-button-picker">
             {#each mediaButtonOptions as option (option.value)}
-              <button class:selected={mediaButtons().includes(option.value)} type="button" onclick={() => toggleMediaButton(option.value)}>{option.label}</button>
+              {@const selected = mediaButtons()}
+              <button class:selected={selected.includes(option.value)} aria-pressed={selected.includes(option.value)} disabled={!selected.includes(option.value) && selected.length >= 2} type="button" onclick={() => toggleMediaButton(option.value)}>{option.label}</button>
             {/each}
           </div>
         </Row>
@@ -193,6 +194,7 @@
   .media-button-picker { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: min(540px, 100%); }
   .media-button-picker button { border: 1px solid transparent; border-radius: 8px; padding: 7px 10px; color: rgba(255,255,255,.7); background: rgba(255,255,255,.05); cursor: pointer; }
   .media-button-picker button.selected { color: #fff; background: var(--accent, rgba(255,255,255,.2)); border-color: transparent; }
+  .media-button-picker button:disabled { opacity: .38; cursor: not-allowed; }
   .chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 320px; }
   .chip { height: 28px; padding: 0 5px 0 10px; display: flex; align-items: center; gap: 6px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); }
   .eye { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; transition: background-color .12s; }

@@ -33,6 +33,13 @@ it("shares an opening with a preload and shows artwork and songs before slow fal
     expect((await opening)[0]).toMatchObject({ loading: false, tracks: [song], similar: [] });
     await vi.advanceTimersByTimeAsync(500);
     expect(events.at(-1)?.similar).toEqual(["Related"]);
+    await discovery.artistPage("Example");
+    expect(profile).toHaveBeenCalledTimes(1);
+    profile.mockResolvedValue({ name: "Example", top: [song], bio: "An indie band." });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const refreshed = await discovery.artistPage("Example");
+    expect(refreshed.info?.bio).toBe("An indie band.");
+    expect(profile).toHaveBeenCalledTimes(2);
   } finally {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

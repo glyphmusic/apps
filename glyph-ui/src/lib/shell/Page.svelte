@@ -28,6 +28,7 @@
   // The page for `app.view` (ui/mod.rs main match). Every page switch fades
   // the new page in; the scroll frame fades out at its edges (fade_edges).
   import { untrack } from "svelte";
+  import { loadLazy, peekLazy } from "../lazy.svelte";
   import { fade } from "svelte/transition";
   import { isRevisit } from "../revisit";
   import { app } from "../state.svelte";
@@ -52,6 +53,13 @@
   const page = $derived(keepHome ? "home" : app.view);
   const key = $derived(JSON.stringify([page, app.openList ? listId(app.openList) : null, app.openArtist, app.openProfile, app.section?.title, app.openPlugin]));
   const currentLoader = $derived(page === "home" ? null : pageLoaders[page]);
+  // Warm the actual route as well as its data. Lazy can then render it on
+  // the first frame, including on the first artist visit of the session.
+  $effect(() => {
+    if (!app.audioPlaying || app.player.preview || app.config.storage.data_saver || peekLazy(pageLoaders.artist)) return;
+    const timer = setTimeout(() => { void loadLazy(pageLoaders.artist).catch(() => {}); }, 400);
+    return () => clearTimeout(timer);
+  });
   let scroller: HTMLDivElement | undefined = $state();
   let pageHeight = $state(800);
   $effect(() => {

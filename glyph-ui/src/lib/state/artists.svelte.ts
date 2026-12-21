@@ -1,8 +1,8 @@
 import { backend } from "../api/backend";
-import { primaryArtist, type ArtistMetaItem, type ArtistPage, type BackendState, type Config, type PlayerState, type QueueState, type Track } from "../api/types";
+import { primaryArtist, splitArtists, type ArtistMetaItem, type ArtistPage, type BackendState, type Config, type PlayerState, type QueueState, type Track } from "../api/types";
 import { highQualityUrl, lowQualityUrl, mediumQualityUrl, type ImagePair } from "../images";
 import { inSideWindow } from "../window";
-import { rememberArtists } from "./track-artists.svelte";
+import { artistLine, rememberArtists } from "./track-artists.svelte";
 import { mergeArtistPage, trackPeople, upcomingQueueTracks } from "./artist-cache";
 import { loadArtistPhotos, loadArtistVerified, pruneTrackedKeys, saveArtistPhotos, saveArtistVerified, syncTrackRatings } from "./cache";
 
@@ -68,12 +68,7 @@ export class ArtistState {
     for (const k of this.heldArtists.keys()) keep.add(k);
     const addTrack = (tr: Track | null | undefined) => {
       if (!tr) return;
-      for (const p of trackPeople(tr)) {
-        const k = p.name.toLowerCase();
-        if (k) keep.add(k);
-      }
-      const primary = primaryArtist(tr.artist).trim().toLowerCase();
-      if (primary) keep.add(primary);
+      for (const name of splitArtists(artistLine(tr))) keep.add(name.toLowerCase());
     };
     addTrack(this.host.player.current);
     for (const next of upcomingQueueTracks(this.host.queue, this.host.player.repeat, 3)) {
@@ -181,6 +176,7 @@ export class ArtistState {
       if (dropIdx === -1) break;
       const victim = this.artistLru.splice(dropIdx, 1)[0];
       delete this.artists[victim];
+      this.artistFreshAt.delete(victim);
       delete this.artistPreloadDone[victim];
       this.artistPreloadRetryAt.delete(victim);
     }
@@ -300,18 +296,20 @@ export class ArtistState {
     return !!k && !!this.artistPreloadDone[k];
   }
 
-  /**
-   * Quietly preloads an artist's banner, portrait, and fan count in the
-   * background without pushing the artist into the sidebar's recent list.
-   */
+  private canPreload() {
+    return !inSideWindow() && this.host.backendState.kind === "ready" && !this.host.config.storage.data_saver;
+  }
+
+  /** Fetch the page without adding it to the sidebar's recent list. */
   preloadArtist(name: string): Promise<ArtistPage | null> {
-    if (inSideWindow() || this.host.backendState.kind !== "ready" || this.host.config.storage.data_saver) return Promise.resolve(null);
+    if (!this.canPreload()) return Promise.resolve(null);
     const who = name.trim();
     const k = who.toLowerCase();
     if (!k) return Promise.resolve(null);
     const existing = this.artists[k];
     const info = existing?.info;
-    if (existing && !existing.loading && !existing.info_loading && (info?.banner || info?.banner_medium || info?.banner_low)) {
+    if (existing && !existing.loading && !existing.info_loading && (info?.banner || info?.banner_medium || info?.banner_low)
+      && (info.bio?.trim() || this.isArtistClientFresh(k))) {
       this.warmArtistPreview(existing);
       this.artistPreloadDone[k] = true;
       return Promise.resolve(existing);
@@ -329,8 +327,10 @@ export class ArtistState {
       // Stats may arrive without artwork. Allow a later hover to retry,
       // but avoid repeated lookups for artists who have no banner.
       const cached = this.artists[k]?.info;
-      if (cached?.banner || cached?.banner_medium || cached?.banner_low) this.artistPreloadRetryAt.delete(k);
-      else this.artistPreloadRetryAt.set(k, performance.now() + 30_000);
+      if (cached?.banner || cached?.banner_medium || cached?.banner_low) {
+        if (cached.bio?.trim()) this.artistPreloadRetryAt.delete(k);
+        else this.artistPreloadRetryAt.set(k, performance.now() + 5 * 60_000);
+      } else this.artistPreloadRetryAt.set(k, performance.now() + 30_000);
       return a ?? null;
     }).catch(() => {
       this.artistPreloadDone[k] = true;
@@ -344,41 +344,43 @@ export class ArtistState {
     return p;
   }
 
-  /** Preloads the song's main artist (banner, pfp, fans) and featured artists' pfps. */
+  /** Start the lead immediately. Only ask for separate portraits for credits
+   * that won't get a full page in the scheduled pass. */
   preloadTrackArtists(track: Track | null | undefined): Promise<ArtistPage | null> {
-    if (!track || inSideWindow() || this.host.backendState.kind !== "ready") return Promise.resolve(null);
-    const people = trackPeople(track);
-    const main = people[0]?.name ?? primaryArtist(track.artist);
-    for (const feat of people.slice(1)) {
-      const p = this.artistPhotoPair(feat.name).low;
+    if (!track || !this.canPreload()) return Promise.resolve(null);
+    const people = splitArtists(artistLine(track));
+    const main = people[0];
+    for (const feat of people.slice(3)) {
+      const p = this.artistPhotoPair(feat).low;
       if (p) this.warmImage(p);
     }
     return main ? this.preloadArtist(main) : Promise.resolve(null);
   }
 
-  /**
-   * Debounces and sequentially preloads the artists of the next three tracks
-   * in the queue so skipping or auto-advancing already has banner, pfp, and
-   * fan count ready in memory.
-   */
+  /** After a skip settles, warm up to two collaborators and the next three
+   * lead artists. Keep only one background page request active per pass. */
   scheduleUpcomingArtistPreload() {
     if (this.upcomingArtistTimer) {
       clearTimeout(this.upcomingArtistTimer);
       this.upcomingArtistTimer = null;
     }
     const gen = ++this.upcomingArtistGen;
-    if (inSideWindow() || this.host.backendState.kind !== "ready") return;
+    if (!this.canPreload()) return;
     this.upcomingArtistTimer = setTimeout(() => {
       this.upcomingArtistTimer = null;
-      if (gen !== this.upcomingArtistGen || inSideWindow() || this.host.backendState.kind !== "ready") return;
+      if (gen !== this.upcomingArtistGen || !this.canPreload()) return;
       const upcoming = upcomingQueueTracks(this.host.queue, this.host.player.repeat, 3);
-      if (!upcoming.length) return;
+      const current = this.host.player.current;
+      const [lead, ...guests] = current ? splitArtists(artistLine(current)) : [];
       void (async () => {
-        const seenMain = new Set<string>();
-        const curMain = this.host.player.current ? primaryArtist(this.host.player.current.artist).trim().toLowerCase() : "";
-        if (curMain) seenMain.add(curMain);
+        const seenMain = new Set([lead?.toLowerCase()]);
+        for (const feat of guests.slice(0, 2)) {
+          if (gen !== this.upcomingArtistGen || !this.canPreload()) return;
+          seenMain.add(feat.toLowerCase());
+          await this.preloadArtist(feat);
+        }
         for (const tr of upcoming) {
-          if (gen !== this.upcomingArtistGen || this.host.backendState.kind !== "ready") return;
+          if (gen !== this.upcomingArtistGen || !this.canPreload()) return;
           const people = trackPeople(tr);
           const main = people[0]?.name ?? primaryArtist(tr.artist);
           const k = main.trim().toLowerCase();

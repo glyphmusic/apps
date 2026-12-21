@@ -99,13 +99,13 @@ const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const STANDARD = JSON.parse(arg("-info")).application?.language === "de" ? "Standard" : "Default";
 
 // The newest cover as a data URL.
-let cover = { url: null, data: null };
+const covers = new Map();
 const MAX_COVER = 4 * 1024 * 1024;
 
 async function loadCover(url) {
-  if (cover.url === url) return;
-  cover = { url, data: null };
   if (!url) return;
+  if (covers.has(url)) return;
+  covers.set(url, null);
   try {
     let bytes;
     if (/^https?:/.test(url)) {
@@ -116,13 +116,15 @@ async function loadCover(url) {
       bytes = await fs.promises.readFile(url);
     } else return;
     const type = bytes[0] === 0xff ? "jpeg" : bytes[0] === 0x89 ? "png" : bytes.toString("latin1", 8, 12) === "WEBP" ? "webp" : null;
-    if (!type || bytes.length > MAX_COVER || cover.url !== url) return;
-    cover.data = `data:image/${type};base64,${bytes.toString("base64")}`;
+    if (!type || bytes.length > MAX_COVER) return;
+    covers.set(url, `data:image/${type};base64,${bytes.toString("base64")}`);
     render();
   } catch {
     // Without a cover the key shows the music note.
   }
 }
+
+const coverData = (url) => url ? covers.get(url) : null;
 
 // ---------------------------------------------------------------- state
 
@@ -146,12 +148,15 @@ function picture({ action, settings }) {
   switch (action) {
     case "song": {
       if (!s?.song) return { name: "music-2", color: DIM };
+      const songCover = coverData(s.song.cover);
       const bar = settings.progress !== false && s.duration ? s.position / s.duration : null;
-      if (!cover.data) return { name: s.status === "playing" ? "music-2" : "play", bar, label: cut(s.song.title, 12) };
-      return { cover: cover.data, name: s.status === "playing" || s.status === "loading" ? null : "play", bar };
+      if (!songCover) return { name: s.status === "playing" ? "music-2" : "play", bar, label: cut(s.song.title, 12) };
+      return { cover: songCover, name: s.status === "playing" || s.status === "loading" ? null : "play", bar };
     }
-    case "play":
-      return { name: s?.status === "playing" || s?.status === "loading" ? "pause" : "play", color: c };
+    case "play": {
+      const songCover = coverData(s?.song?.cover);
+      return { cover: songCover, name: s?.status === "playing" || s?.status === "loading" ? "pause" : "play", color: c };
+    }
     case "next":
       return { name: "skip-forward", color: c };
     case "previous":
@@ -172,8 +177,10 @@ function picture({ action, settings }) {
       const now = outputs?.current;
       return { name: (now && KIND_ICON[kindOf(now)]) || "speaker", color: c, label: !s || !outputs ? "" : now ? shortOutput(now) : STANDARD };
     }
-    case "playlist":
-      return { name: "list-music", color: c, label: settings.name ? cut(settings.name, 12) : "" };
+    case "playlist": {
+      const playlistCover = settings.showCover !== false && settings.cover ? coverData(settings.cover) : null;
+      return { cover: playlistCover, name: "list-music", color: c, label: settings.name ? cut(settings.name, 12) : "" };
+    }
   }
   return { name: "music-2", color: DIM };
 }
@@ -189,7 +196,10 @@ function render() {
 
 function take(s) {
   state = s;
-  if ([...keys.values()].some((k) => k.action === "song")) loadCover(s?.song?.cover ?? null);
+  for (const k of keys.values()) {
+    if (k.action === "song" || k.action === "play") loadCover(s?.song?.cover ?? null);
+    if (k.action === "playlist" && k.settings.showCover !== false && k.settings.cover) loadCover(k.settings.cover);
+  }
   render();
 }
 

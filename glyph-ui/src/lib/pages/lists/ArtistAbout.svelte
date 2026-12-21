@@ -6,7 +6,17 @@
   import { app } from "../../state.svelte";
   import DetailDialog from "./DetailDialog.svelte";
 
-  let { details }: { details: NonNullable<typeof app.artistAbout> } = $props();
+  let { details: initial }: { details: NonNullable<typeof app.artistAbout> } = $props();
+  // A user can open the dialog from cached links before the bio arrives.
+  const details = $derived.by(() => {
+    const info = app.artists[initial.name.toLowerCase()]?.info;
+    return {
+      name: initial.name,
+      bio: info?.bio?.trim() || initial.bio,
+      tags: info?.tags?.filter(tag => tag.trim()).slice(0, 5) ?? initial.tags,
+      links: info?.links?.filter(link => link.url?.trim()) ?? initial.links,
+    };
+  });
   const title = $derived(tf("artist.about_name", { name: details.name }));
   function close() { app.artistAbout = null; }
 </script>

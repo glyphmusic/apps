@@ -154,7 +154,6 @@ pub struct PlaybackConfig {
     /// After such a pause, play on when the other sound stops: not after a
     /// music app, and not when it played longer than a few minutes.
     pub resume_after_others: bool,
-    /// Phone media player: the extra buttons next to previous / next.
     /// Extra buttons in the phone's media player. Android shows at most the
     /// first two entries because the media card has two extra slots.
     #[serde(default, deserialize_with = "deserialize_media_buttons")]
@@ -173,17 +172,16 @@ pub enum MediaButton {
     Shuffle,
     /// Cycle repeat mode.
     Repeat,
-    /// Increase playback speed.
-    SpeedUp,
-    /// Decrease playback speed.
-    SlowDown,
+    /// Cycle through the Sound menu presets and saved song effects.
+    #[serde(alias = "speed_up", alias = "slow_down")]
+    Speed,
 }
 
 impl Default for MediaButton {
     fn default() -> Self { Self::Like }
 }
 
-fn deserialize_media_buttons<'de, D>(deserializer: D) -> Result<Vec<MediaButton>, D::Error>
+pub fn deserialize_media_buttons<'de, D>(deserializer: D) -> Result<Vec<MediaButton>, D::Error>
 where D: serde::Deserializer<'de> {
     use serde::de::Error;
     let value = serde_json::Value::deserialize(deserializer)?;
@@ -197,7 +195,11 @@ where D: serde::Deserializer<'de> {
         serde_json::Value::Null => Vec::new(),
         _ => return Err(D::Error::custom("media_buttons must be an array")),
     };
+    // Aliases for the old speed buttons can collapse into the same first slot.
     buttons.dedup();
+    // Android exposes exactly two custom media-action slots. Keep the saved
+    // configuration aligned with what the player can actually show.
+    buttons.truncate(2);
     Ok(buttons)
 }
 
