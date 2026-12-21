@@ -2232,7 +2232,7 @@ name = "glyph-app"
 version = "0.20.7"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "crc32fast",
  "flume",
  "futures",
@@ -2288,7 +2288,7 @@ dependencies = [
  "anyhow",
  "argon2",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chacha20poly1305",
  "chrono",
  "dirs 6.0.0",
