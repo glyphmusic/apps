@@ -10,7 +10,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use fingerprint::*;
 use futures::StreamExt;
 use glyph_audio::pcm::Pcm;
-use glyph_core::{dedupe, import::keyless, ytdlp, ytnative};
+use glyph_core::{dedupe, import::keyless, ytdlp};
 use glyph_protocol::{SearchEvent, Track};
 use serde::Deserialize;
 use serde_json::json;
@@ -177,7 +177,12 @@ async fn extract(job: &Arc<Job>, source: Source) -> Result<Vec<Window>, String> 
                     if crate::storage::is_offline() {
                         return Err("link".into());
                     }
-                    let audio = ytnative::resolve(&id).await.map_err(|_| "link")?;
+                    let (ytdlp_path, rdlp_path, extractor) = {
+                        let cfg = &job.core.st().config.providers;
+                        (cfg.ytdlp_path.clone(), cfg.rdlp_path.clone(), cfg.extractor)
+                    };
+                    let resolver = ytdlp::YtDlp::with_extractor(ytdlp_path.as_deref(), rdlp_path.as_deref(), extractor).ok_or("link")?;
+                    let audio = resolver.resolve(&id).await.map_err(|_| "link")?;
                     ytdlp::register_playing_stream(&audio);
                     mime = audio.mime;
                     audio.url

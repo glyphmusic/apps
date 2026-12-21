@@ -580,12 +580,15 @@ async fn claim_one(key: &str) -> Claim {
 }
 
 /// YouTube on this computer: a located yt-dlp (plus the JS runtime it will
-/// use) and / or the built-in r-dlp resolver ([`crate::ytnative`]).
+/// use) and / or the optional r-dlp helper ([`crate::ytnative`]).
 #[derive(Debug, Clone)]
 pub struct YtDlp {
     /// yt-dlp, when installed (search fallback, data-saver streams, and the
     /// resolver itself unless r-dlp is chosen).
     pub bin: Option<PathBuf>,
+    /// r-dlp, when installed. The default extractor uses this external
+    /// helper so release binaries do not carry either downloader.
+    pub rdlp: Option<PathBuf>,
     pub js: Option<JsRuntime>,
     /// Resolve with r-dlp first (Settings > Sources > Extractor).
     pub native: bool,
@@ -594,24 +597,31 @@ pub struct YtDlp {
 impl YtDlp {
     /// `None` when no yt-dlp is installed.
     pub fn locate(configured: Option<&str>) -> Option<Self> {
-        Some(Self { bin: Some(locate(configured)?), js: find_js_runtime(), native: false })
+        Some(Self { bin: Some(locate(configured)?), rdlp: None, js: find_js_runtime(), native: false })
     }
 
-    /// The extractor chosen in the settings: r-dlp needs nothing installed;
-    /// yt-dlp needs its program. `None` when neither can run.
-    /// Phones cannot run yt-dlp, so there r-dlp is always the extractor.
-    pub fn with_extractor(configured: Option<&str>, extractor: crate::config::Extractor) -> Option<Self> {
+    /// The extractor chosen in the settings. r-dlp is downloaded separately,
+    /// while yt-dlp needs its program. Phones cannot run yt-dlp, so r-dlp is
+    /// always the extractor there.
+    pub fn with_extractor(configured: Option<&str>, rdlp_configured: Option<&str>, extractor: crate::config::Extractor) -> Option<Self> {
         let phone = cfg!(any(target_os = "android", target_os = "ios"));
         let native = phone || extractor == crate::config::Extractor::RDlp;
         let bin = if phone { None } else { locate(configured) };
+        let rdlp = if phone { None } else { crate::ytnative::locate(rdlp_configured) };
+        // Mobile releases do not ship a native r-dlp build. Let the server
+        // handle YouTube instead of selecting a local provider that cannot
+        // resolve its own audio.
+        if phone && rdlp.is_none() {
+            return None;
+        }
         if bin.is_none() && !native {
             return None;
         }
         if native {
-            crate::ytnative::warm_up();
+            crate::ytnative::warm_up(rdlp.as_deref());
         }
         let js = bin.as_ref().and_then(|_| find_js_runtime());
-        Some(Self { bin, js, native })
+        Some(Self { bin, rdlp, js, native })
     }
 
     fn bin(&self) -> Result<&Path> {
@@ -631,14 +641,18 @@ impl YtDlp {
             return Ok(hit);
         }
         if self.native {
-            match crate::ytnative::resolve(video_id).await {
-                Ok(audio) => {
-                    store(&audio);
-                    return Ok(audio);
+            if let Some(bin) = self.rdlp.as_deref() {
+                match crate::ytnative::resolve(bin, video_id).await {
+                    Ok(audio) => {
+                        store(&audio);
+                        return Ok(audio);
+                    }
+                    // Gone for every extractor.
+                    Err(e) if matches!(e.downcast_ref::<ProviderError>(), Some(ProviderError::NotFound)) || self.bin.is_none() => return Err(e),
+                    Err(e) => tracing::info!(video_id, "r-dlp failed, trying yt-dlp: {e:#}"),
                 }
-                // Gone for every extractor.
-                Err(e) if matches!(e.downcast_ref::<ProviderError>(), Some(ProviderError::NotFound)) || self.bin.is_none() => return Err(e),
-                Err(e) => tracing::info!(video_id, "r-dlp failed, trying yt-dlp: {e:#}"),
+            } else if self.bin.is_none() {
+                return Err(anyhow!("r-dlp is not installed. Install it in Settings > Sources."));
             }
         }
         let args = resolve_args(video_id, self.js.as_ref())?;
@@ -719,13 +733,17 @@ impl YtDlp {
         }
         let mut last = None;
         if self.native || self.bin.is_none() {
-            match crate::ytnative::resolve_surround(video_id).await {
-                Ok(a) => {
-                    store_surround(&a);
-                    return Ok(a);
+            if let Some(bin) = self.rdlp.as_deref() {
+                match crate::ytnative::resolve_surround(bin, video_id).await {
+                    Ok(a) => {
+                        store_surround(&a);
+                        return Ok(a);
+                    }
+                    Err(e) if self.bin.is_none() => return Err(e),
+                    Err(e) => last = Some(e),
                 }
-                Err(e) if self.bin.is_none() => return Err(e),
-                Err(e) => last = Some(e),
+            } else if self.bin.is_none() {
+                return Err(anyhow!("r-dlp is not installed. Install it in Settings > Sources."));
             }
         }
         if let Some(bin) = &self.bin {

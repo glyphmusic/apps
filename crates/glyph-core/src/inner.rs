@@ -246,8 +246,8 @@ impl Inner {
     /// Server mode, and the server answered without full YouTube audio for
     /// a song that should come from YouTube (YouTube blocks or bot-checks
     /// the server, or its resolver is broken): this computer tries itself
-    /// before the song counts as unplayable. r-dlp is built in, so this
-    /// works without installing anything. Not when the server is down:
+    /// before the song counts as unplayable. r-dlp is optional, so this
+    /// works after the user installs it. Not when the server is down:
     /// server mode sends nothing directly then.
     async fn rescue_on_this_computer(&self, t: &Track, hint: Option<&str>) -> Option<Resolved> {
         // Local mode already tried here; YouTube switched off stays off.

@@ -4,7 +4,7 @@
   // embed fallback, YouTube only); the free sources (Audius, Jamendo,
   // Internet Archive, paused while cooling down) and their priority, which is
   // changed by dragging the row (grip 15, number mono 13, name 14, [badge]).
-  // The program choice and yt-dlp row are not on phones (r-dlp is built in).
+  // The program choice and downloader rows are desktop-only.
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
@@ -23,7 +23,7 @@
   import SourcesFlowVisual from "./SourcesFlowVisual.svelte";
   import { activeSources } from "./sources";
   import { errText, isMobile } from "./util";
-  import type { YtDlpStatus } from "./types";
+  import type { RdlpStatus, YtDlpStatus } from "./types";
 
   const web = onWeb();
   const touch = $derived(isMobile());
@@ -34,14 +34,18 @@
 
   let cooling = $state<string[]>([]);
   let st = $state<YtDlpStatus | null>(null);
+  let rdlp = $state<RdlpStatus | null>(null);
   let checking = $state(false);
   let installing = $state(false);
+  let checkingRdlp = $state(false);
+  let installingRdlp = $state(false);
   let error = $state<string | null>(null);
 
   onMount(() => {
     if (web) return;
     backend().call<string[]>("providers_cooling").then((c) => c && (cooling = c));
     if (!touch && pv.extractor === "yt_dlp") check(false);
+    if (!touch && pv.extractor === "r_dlp") checkRdlp(false);
   });
   async function check(force: boolean) {
     if (checking || installing) return;
@@ -61,6 +65,25 @@
     installing = false;
   }
 
+  async function checkRdlp(force: boolean) {
+    if (checkingRdlp || installingRdlp) return;
+    checkingRdlp = true;
+    if (force) error = null;
+    try { rdlp = (await backend().call<RdlpStatus>("rdlp_status", { force })) ?? null; }
+    catch (e) { rdlp = { path: null, version: null, can_install: false, managed: false, update_available: null, latest_version: null, update_error: null }; error = errText(e); }
+    checkingRdlp = false;
+  }
+
+  async function installRdlp() {
+    if (installingRdlp) return;
+    installingRdlp = true; error = null;
+    try {
+      rdlp = (await backend().call<RdlpStatus>("rdlp_install")) ?? rdlp;
+      app.toastInfo(tf("rdlp.installed", { v: rdlp?.version ?? "" }));
+    } catch (e) { error = errText(e); app.toastProblem(tf("rdlp.install_error", { e: errText(e) })); }
+    installingRdlp = false;
+  }
+
   /** ui/ytdlp.rs description: found / version / JS runtime hint. */
   const desc = $derived.by(() => {
     if (installing) return t("ytdlp.installing");
@@ -77,6 +100,18 @@
   // A yt-dlp from PATH or the config belongs to the user: no button.
   const showInstall = $derived(!!st && st.can_install && (!st.path || (st.managed && (installing || !st.version || st.update_available === true))));
   const installLabel = $derived(installing ? t("ytdlp.installing_short") : st?.managed ? t("ytdlp.update") : t("ytdlp.install"));
+  const rdlpDesc = $derived.by(() => {
+    if (installingRdlp) return t("rdlp.installing");
+    if (!rdlp) return t("rdlp.checking");
+    if (!rdlp.path) return t("rdlp.missing");
+    if (!rdlp.version) return t("rdlp.broken");
+    let s = tf("rdlp.found", { v: rdlp.version });
+    if (rdlp.update_available === true) s += ` · ${tf("rdlp.update_available", { v: rdlp.latest_version ?? "-" })}`;
+    if (error) s += ` · ${error}`;
+    return s;
+  });
+  const showRdlpInstall = $derived(!!rdlp && rdlp.can_install && (!rdlp.path || (rdlp.managed && (installingRdlp || !rdlp.version || rdlp.update_available === true))));
+  const rdlpInstallLabel = $derived(installingRdlp ? t("rdlp.installing_short") : rdlp?.managed ? t("rdlp.update") : t("rdlp.install"));
 
   function toggleEmbed(on: boolean) {
     app.setConfig((c) => {
@@ -124,10 +159,22 @@
               onpick={(v) => {
                 app.setConfig((c) => { c.providers.extractor = v ? "yt_dlp" : "r_dlp"; });
                 if (v && !st) check(false);
+                if (!v && !rdlp) checkRdlp(false);
               }} />
           </Row>
+          {#if pv.extractor === "r_dlp"}
+            <Row label={t("rdlp.title")} status={rdlpDesc} info={t("rdlp.warning")}>
+              <span class="dot" class:ok={!!rdlp?.version}></span>
+              {#if rdlp && (rdlp.update_error || error) && !checkingRdlp && !installingRdlp}<Button onclick={() => checkRdlp(true)}>{t("rdlp.recheck")}</Button>{/if}
+              {#if showRdlpInstall}
+                <button class="inst" class:busy={installingRdlp} onclick={installRdlp}>
+                  <Icon name="download" size={14} color="rgba(255,255,255,.8)" /><span>{rdlpInstallLabel}</span>
+                </button>
+              {/if}
+            </Row>
+          {/if}
           {#if pv.extractor === "yt_dlp"}
-            <Row label={t("ytdlp.title")} status={desc}>
+            <Row label={t("ytdlp.title")} status={desc} info={t("ytdlp.warning")}>
               <span class="dot" class:ok={!!st?.version}></span>
               {#if st && (st.update_error || error) && !checking && !installing}<Button onclick={() => check(true)}>{t("ytdlp.recheck")}</Button>{/if}
               {#if showInstall}

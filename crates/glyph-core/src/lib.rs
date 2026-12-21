@@ -1282,6 +1282,26 @@ impl Backend {
         self.ytdlp_status().await
     }
 
+    /// r-dlp found / version / release availability, for the Sources page.
+    pub async fn rdlp_status(&self) -> anyhow::Result<ytnative::RdlpStatus> {
+        let configured = self.cur().config.providers.rdlp_path.clone();
+        let http = self.cur().http.clone();
+        self.spawn(async move {
+            tokio::time::timeout(std::time::Duration::from_secs(15), ytnative::status_with_updates(configured.as_deref(), &http))
+                .await.map_err(|_| anyhow!("r-dlp did not respond within 15 seconds. Try again or reinstall r-dlp."))
+        }).await?
+    }
+
+    /// Downloads and verifies the official r-dlp release for this OS into the
+    /// data dir, then re-evaluates the providers so the default extractor can
+    /// use it immediately.
+    pub async fn install_rdlp(&self) -> anyhow::Result<ytnative::RdlpStatus> {
+        let inner = self.cur();
+        self.spawn(async move { ytnative::install(&inner.http).await }).await??;
+        self.rebuild_config(Config::clone(&self.config())).await?;
+        self.rdlp_status().await
+    }
+
     /// Run network probes on the backend's runtime, never GPUI's executor.
     pub async fn internet_available(&self) -> bool {
         // Android can say "no network" and then miss telling us it is back

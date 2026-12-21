@@ -694,6 +694,8 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "mcp_claim_oauth" => res(mcp_tools::claim_oauth(core, req(&args, "id")?).await),
         "ytdlp_status" => res(system::ytdlp_status(core, opt(&args, "force")?).await),
         "ytdlp_install" => res(system::ytdlp_install(core).await),
+        "rdlp_status" => res(system::rdlp_status(core, opt(&args, "force")?).await),
+        "rdlp_install" => res(system::rdlp_install(core).await),
         "prefetch_hover" => {
             system::prefetch_hover(core, req(&args, "track")?);
             Ok(Value::Null)

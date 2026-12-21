@@ -1,3 +1,7 @@
+## Unreleased
+
+- r-dlp is no longer compiled into Glyph releases. The default extractor can be downloaded optionally from Settings > Playback > Sources with a checksum and signature check. yt-dlp remains optional as well.
+
 ## 0.20.7 - 2026-12-21
 
 

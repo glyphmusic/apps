@@ -25,6 +25,8 @@
 //   providers_cooling   {}                                   -> ProviderId[]  (sources paused after rate limits)
 //   ytdlp_status        { force }                            -> YtDlpStatus
 //   ytdlp_install       {}                                   -> YtDlpStatus
+//   rdlp_status         { force }                            -> RdlpStatus
+//   rdlp_install        {}                                   -> RdlpStatus
 //
 // Equalizer
 //   set_eq_live         { enabled, gains }                   -> void   (applies at once, does not save)
@@ -111,7 +113,7 @@
 import type { DemoCtx, DemoHandler } from "../demo";
 import type {
   AccountDevice, AccountStatus, MigrateCollection, MigrateOverview, MigrateProgress, MigrateResume, PluginCatalog, PluginInstalled, PluginListing, PluginVersion,
-  PluginSection, PluginUiState, PluginView, PrivacyReport, ProfileSettingsData, StorageStats, YtDlpStatus,
+  PluginSection, PluginUiState, PluginView, PrivacyReport, ProfileSettingsData, RdlpStatus, StorageStats, YtDlpStatus,
 } from "../../settings/types";
 
 const lag = (ms = 250) => new Promise((r) => setTimeout(r, ms));
@@ -125,6 +127,7 @@ export const st = {
   hidden: [] as string[],
   mpdOn: false,
   ytdlp: { path: null, version: null, js_runtime: null, can_install: true, managed: false, update_available: null, latest_version: null, update_error: null } as YtDlpStatus,
+  rdlp: { path: null, version: null, can_install: true, managed: false, update_available: null, latest_version: null, update_error: null } as RdlpStatus,
   mcpToken: "demo-token-3f9a1c",
   mcpServerToken: null as string | null,
   events: [
@@ -310,6 +313,8 @@ export const handlers: Record<string, DemoHandler> = {
   providers_cooling: () => ["jamendo"],
   ytdlp_status: async (_, a) => { if (a.force) await lag(400); return st.ytdlp; },
   ytdlp_install: async () => { await lag(1500); st.ytdlp = { path: "demo/yt-dlp", version: "2026.10.01", js_runtime: "deno", can_install: true, managed: true, update_available: false, latest_version: "2026.10.01", update_error: null }; return st.ytdlp; },
+  rdlp_status: async (_, a) => { if (a.force) await lag(400); return st.rdlp; },
+  rdlp_install: async () => { await lag(1500); st.rdlp = { path: "demo/r-dlp", version: "0.3.3", can_install: true, managed: true, update_available: false, latest_version: "0.3.3", update_error: null }; return st.rdlp; },
 
   set_eq_live: () => {},
   eq_code: (_, a) => `GLYPH-EQ:${b64({ name: a.name, gains: a.gains })}`,

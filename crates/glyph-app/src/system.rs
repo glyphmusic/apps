@@ -353,6 +353,38 @@ pub async fn ytdlp_install(core: C<'_>) -> Res<Value> {
     Ok(v)
 }
 
+fn rdlp_json(s: &glyph_core::ytnative::RdlpStatus) -> Value {
+    json!({
+        "path": s.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
+        "version": s.version, "can_install": s.can_install, "managed": s.managed,
+        "update_available": s.update_available, "latest_version": s.latest_version, "update_error": s.update_error,
+    })
+}
+
+fn rdlp_cache() -> MutexGuard<'static, Option<(Instant, Value)>> {
+    static C: Mutex<Option<(Instant, Value)>> = Mutex::new(None);
+    C.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub async fn rdlp_status(core: C<'_>, force: Option<bool>) -> Res<Value> {
+    if !force.unwrap_or(false) {
+        if let Some((at, v)) = &*rdlp_cache() {
+            if at.elapsed() < Duration::from_secs(900) { return Ok(v.clone()); }
+        }
+    }
+    let b = core.backend_or_err()?;
+    let v = rdlp_json(&b.rdlp_status().await.map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_SRC_011))?);
+    *rdlp_cache() = Some((Instant::now(), v.clone()));
+    Ok(v)
+}
+
+pub async fn rdlp_install(core: C<'_>) -> Res<Value> {
+    let b = core.backend_or_err()?;
+    let v = rdlp_json(&b.install_rdlp().await.map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_SRC_011))?);
+    *rdlp_cache() = Some((Instant::now(), v.clone()));
+    Ok(v)
+}
+
 /// The pointer rested on a song row: look the song up now (YouTube songs
 /// also get a local yt-dlp going), so a click plays at once
 /// (`prefetch_on_hover` in `src/ui/ytdlp.rs`).

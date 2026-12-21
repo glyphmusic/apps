@@ -264,6 +264,16 @@ export interface YtDlpStatus {
   update_available: boolean | null; latest_version: string | null; update_error: string | null;
 }
 
+export interface RdlpStatus {
+  path: string | null;
+  version: string | null;
+  can_install: boolean;
+  managed: boolean;
+  update_available: boolean | null;
+  latest_version: string | null;
+  update_error: string | null;
+}
+
 // ---- updates (UpdateStatus of the backend) ---------------------------
 export type UpdateState =
   | { kind: "none" } | { kind: "up_to_date"; current: string } | { kind: "skipped" }

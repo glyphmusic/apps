@@ -311,7 +311,7 @@
     },
     {
       "code": "GX-SRC-013", "area": "SRC", "title": "Native YouTube resolver paused", "i18n_key": "toast.youtube_failed",
-      "what_happened": "The built-in native YouTube resolver paused temporarily after an upstream error and fell back to other resolvers.",
+      "what_happened": "The built-in native YouTube search resolver paused temporarily after an upstream error and fell back to other resolvers.",
       "what_to_do": "Wait a short time for automatic recovery or keep yt-dlp enabled in Settings > Sources.",
       "when_to_report": "Open an issue if the native resolver stays paused permanently."
     },

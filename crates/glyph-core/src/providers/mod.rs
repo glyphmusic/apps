@@ -68,7 +68,11 @@ impl Providers {
         if on(ProviderId::YouTube) {
             // A local yt-dlp is enough on its own; the API key alone gives
             // search + the embed player.
-            let local = crate::ytdlp::YtDlp::with_extractor(config.providers.ytdlp_path.as_deref(), config.providers.extractor);
+            let local = crate::ytdlp::YtDlp::with_extractor(
+                config.providers.ytdlp_path.as_deref(),
+                config.providers.rdlp_path.as_deref(),
+                config.providers.extractor,
+            );
             if local.is_some() || keys.youtube.is_some() {
                 let yt = Arc::new(youtube::YouTube::new(
                     http.clone(),
@@ -144,7 +148,7 @@ mod tests {
         let _g = crate::paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let http = reqwest::Client::new();
         let mut cfg = Config::default();
-        // With yt-dlp, not the r-dlp default (which needs nothing installed).
+        // With yt-dlp, not the r-dlp default.
         cfg.providers.extractor = crate::config::Extractor::YtDlp;
         let p = Providers::build(&cfg, &http);
         let ids = p.ids();

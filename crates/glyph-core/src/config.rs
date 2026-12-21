@@ -121,8 +121,8 @@ pub struct ProvidersConfig {
 pub enum Extractor {
     /// yt-dlp (Python, the reference implementation).
     YtDlp,
-    /// r-dlp: Glyph's own extractor in Rust; starts much faster and needs
-    /// nothing installed.
+    /// r-dlp: Glyph's own extractor, downloaded separately when selected;
+    /// it starts much faster than yt-dlp.
     #[default]
     RDlp,
 }
@@ -1072,7 +1072,7 @@ impl Default for ProvidersConfig {
             youtube_daily_searches: 90,
             ytdlp_path: None,
             // Search goes through the server (`local_search: false`), YouTube
-            // audio plays from this device with r-dlp (nothing to install).
+            // audio plays from this device with r-dlp after its optional install.
             youtube_mode: YouTubeMode::Local,
             youtube_only: false,
             extractor: Extractor::RDlp,
