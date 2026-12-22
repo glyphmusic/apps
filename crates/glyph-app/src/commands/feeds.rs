@@ -5,14 +5,19 @@ use super::{hidden_artist, now_s, scope_of, Res, C};
 use crate::controller::Core;
 use crate::dto;
 use glyph_core::providers::deezer::Release;
+use glyph_core::server_client::CommunityCharts;
 use glyph_protocol::Track;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Feeds and releases up to this old are shown while fresh ones load.
 const STALE_FEEDS_S: u64 = 7 * 24 * 3600;
+/// Releases up to this old are not loaded again.
+const FRESH_RELEASES_S: u64 = 12 * 3600;
+/// "New from artists you follow": the last eight weeks.
+const RELEASE_DAYS: u32 = 56;
 
 /// Bump when the Daily Mix clustering algorithm changes so stale mixes saved
 /// earlier today are regenerated immediately on launch.
@@ -106,24 +111,49 @@ pub(crate) fn settle_mixes(
             changed = true;
         }
     }
-    let hide = st.config.audio.hide_explicit;
-    let lib = &st.library;
-    let keep = |t: &Track| !hidden_artist(lib, &t.artist) && !lib.taste.is_excluded(t) && !(hide && t.maybe_explicit());
-    let mut out: Vec<glyph_core::taste::DailyMix> = if saved.daily.is_empty() { fresh } else { saved.daily.clone() };
-    out.retain(|m| m.kind != "weekly");
-    if let Some(w) = &saved.weekly {
-        out.push(w.clone());
-    }
-    for m in &mut out {
-        m.tracks.retain(|t| keep(t));
-    }
-    out.retain(|m| m.tracks.len() >= 2);
-    st.feeds.mixes = out;
+    let daily = if saved.daily.is_empty() { fresh } else { saved.daily.clone() };
+    st.feeds.mixes = shown_mixes(st, daily, saved.weekly.clone());
     if changed {
         std::thread::spawn(move || {
             let _ = glyph_core::paths::write_json(&path, &saved);
         });
     }
+}
+
+/// The mixes as Home shows them: the Daily Mixes, then the Weekly Mix, without
+/// songs hidden since they were made.
+fn shown_mixes(
+    st: &crate::controller::State,
+    daily: Vec<glyph_core::taste::DailyMix>,
+    weekly: Option<glyph_core::taste::DailyMix>,
+) -> Vec<glyph_core::taste::DailyMix> {
+    let hide = st.config.audio.hide_explicit;
+    let lib = &st.library;
+    let keep = |t: &Track| !hidden_artist(lib, &t.artist) && !lib.taste.is_excluded(t) && !(hide && t.maybe_explicit());
+    let mut out = daily;
+    out.retain(|m| m.kind != "weekly");
+    out.extend(weekly);
+    for m in &mut out {
+        m.tracks.retain(|t| keep(t));
+    }
+    out.retain(|m| m.tracks.len() >= 2);
+    out
+}
+
+/// The saved mixes that are still right now: today's Daily Mixes and this
+/// week's Weekly Mix. Nothing older: an open mix would lose its songs when the
+/// new one with the same id replaces it.
+fn restore_mixes(st: &mut crate::controller::State, saved: SavedMixes) {
+    use glyph_core::taste::{local_week_key, TimeBucket};
+    if !st.config.taste.enabled || !st.feeds.mixes.is_empty() {
+        return;
+    }
+    let mut daily = if saved.version == MIX_ALGO_VERSION && saved.day == crate::taste::today_key() { saved.daily } else { Vec::new() };
+    // The morning's mix is not shown in the evening.
+    let time_id = format!("daily-time-{}", TimeBucket::now().as_str());
+    daily.retain(|m| m.kind != "time" || m.id == time_id);
+    let weekly = if saved.week == local_week_key() { saved.weekly } else { None };
+    st.feeds.mixes = shown_mixes(st, daily, weekly);
 }
 
 fn feeds_cache_path(scope: &std::path::Path) -> std::path::PathBuf {
@@ -153,14 +183,38 @@ fn save_releases_cache(scope: &std::path::Path, artists: &[String], releases: &[
     }
 }
 
-fn load_releases_cache(scope: &std::path::Path, artists: &[String], max_age_s: u64) -> Option<Vec<Release>> {
+/// The cached releases of exactly these artists and their age in seconds.
+fn load_releases_cache(scope: &std::path::Path, artists: &[String]) -> Option<(u64, Vec<Release>)> {
     let (at, names, releases): (u64, Vec<String>, Vec<Release>) = serde_json::from_slice(&std::fs::read(releases_cache_path(scope)).ok()?).ok()?;
-    (now_s().saturating_sub(at) < max_age_s && names == artists).then_some(releases)
+    let age_s = now_s().saturating_sub(at);
+    (age_s < STALE_FEEDS_S && names == artists).then_some((age_s, releases))
 }
 
-fn apply_charts(st: &mut crate::controller::State, charts: glyph_core::server_client::CommunityCharts) {
-    // Older servers omit counts. A failed request returns a completely empty default.
-    if charts.stats.is_none() && charts.most_liked.is_empty() && charts.most_played.is_empty() && charts.hot.is_empty() {
+/// A file of its own: `feeds.json` is a fixed tuple older versions read too.
+fn charts_cache_path(scope: &std::path::Path) -> std::path::PathBuf {
+    scope.with_extension("charts.json")
+}
+
+/// Keeps the charts as `server` sent them; what is hidden is left out when
+/// they are shown.
+fn save_charts_cache(scope: &std::path::Path, server: &str, charts: &CommunityCharts) {
+    if !no_charts(charts) {
+        let _ = glyph_core::paths::write_json(&charts_cache_path(scope), &(now_s(), server, charts));
+    }
+}
+
+fn load_charts_cache(scope: &std::path::Path, server: &str) -> Option<CommunityCharts> {
+    let (at, from, charts): (u64, String, CommunityCharts) = glyph_core::paths::read_json(&charts_cache_path(scope))?;
+    (now_s().saturating_sub(at) < STALE_FEEDS_S && from == server).then_some(charts)
+}
+
+/// Older servers omit counts. A failed request returns a completely empty default.
+fn no_charts(charts: &CommunityCharts) -> bool {
+    charts.stats.is_none() && charts.most_liked.is_empty() && charts.most_played.is_empty() && charts.hot.is_empty()
+}
+
+fn apply_charts(st: &mut crate::controller::State, charts: CommunityCharts) {
+    if no_charts(&charts) {
         return;
     }
     st.feeds.community_liked = charts.most_liked.into_iter().filter(|t| feed_ok(st, t)).take(20).collect();
@@ -193,44 +247,114 @@ fn feed_ok(st: &crate::controller::State, t: &Track) -> bool {
     !(t.maybe_explicit() && st.config.audio.hide_explicit) && !hidden_artist(&st.library, &t.artist)
 }
 
-/// "New from artists you follow": releases of the last eight weeks, cached
-/// for 12 hours per follow list.
-async fn load_new_releases(core: &Arc<Core>) {
-    const ARTISTS: usize = 40;
-    const DAYS: u32 = 56;
-    sync_glyph_follows(core);
-    let scope = scope_of(core);
-    let artists: Vec<String> = core.st().library.followed.iter().take(ARTISTS).map(|a| a.name.clone()).collect();
+/// Whose feeds `st` holds, as [`scope_of`] says it.
+fn scope_in(st: &crate::controller::State) -> std::path::PathBuf {
+    st.library.storage_path.0.clone().unwrap_or_else(glyph_core::Library::guest_path)
+}
+
+/// The followed artists "New from artists you follow" asks for.
+fn release_artists(st: &crate::controller::State) -> Vec<String> {
+    st.library.followed.iter().take(40).map(|a| a.name.clone()).collect()
+}
+
+/// Puts the cached "New from artists you follow" on screen (cached for 12
+/// hours per follow list). `false`: it has to be loaded again.
+fn restore_releases(core: &Core) -> bool {
+    let (scope, artists) = {
+        let st = core.st();
+        (scope_in(&st), release_artists(&st))
+    };
     if artists.is_empty() {
         core.st().feeds.new_releases.clear();
-        return;
+        return true;
     }
-    if let Some(cached) = load_releases_cache(&scope, &artists, 12 * 3600) {
-        core.st().feeds.new_releases = cached;
-        return;
+    let Some((age_s, cached)) = load_releases_cache(&scope, &artists) else { return false };
+    let mut st = core.st();
+    if scope_in(&st) != scope {
+        return false;
+    }
+    if age_s < FRESH_RELEASES_S {
+        st.feeds.new_releases = cached;
+        return true;
     }
     // An older list for the same artists is shown while the fresh one loads.
-    if core.st().feeds.new_releases.is_empty() {
-        if let Some(stale) = load_releases_cache(&scope, &artists, STALE_FEEDS_S) {
-            let mut st = core.st();
-            let list: Vec<Release> = stale.into_iter().filter(|r| !hidden_artist(&st.library, &r.artist)).take(20).collect();
-            st.feeds.new_releases = list;
-            drop(st);
-            emit_feeds(core);
-        }
+    if st.feeds.new_releases.is_empty() {
+        let list: Vec<Release> = cached.into_iter().filter(|r| !hidden_artist(&st.library, &r.artist)).take(20).collect();
+        st.feeds.new_releases = list;
+    }
+    false
+}
+
+/// Loads "New from artists you follow" from the catalog: several requests for
+/// each of up to 40 artists, about ten seconds. One run at a time; a load that
+/// asked (`asked`) before the last run ended takes over what that one cached.
+async fn refresh_releases(core: &Arc<Core>, asked: Instant, epoch: u64) {
+    /// When the last run ended.
+    static DONE: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+    let mut done = DONE.lock().await;
+    if done.is_some_and(|at| at >= asked) && restore_releases(core) {
+        emit_feeds(core);
+        return;
+    }
+    // No artist would answer, and that empty list would stay for 12 hours.
+    if crate::storage::is_offline() {
+        return;
     }
     let Some(b) = core.backend() else { return };
-    if let Ok(list) = b.new_releases(artists.clone(), DAYS).await {
-        save_releases_cache(&scope, &artists, &list);
+    let (scope, mut artists) = {
+        let st = core.st();
+        (scope_in(&st), release_artists(&st))
+    };
+    let mut missing = artists.clone();
+    let mut list: Vec<Release> = Vec::new();
+    let current = loop {
+        let Ok(found) = b.new_releases(missing, RELEASE_DAYS).await else { return };
+        for r in found {
+            if !list.iter().any(|x| x.id == r.id) {
+                list.push(r);
+            }
+        }
         let mut st = core.st();
-        let shown: Vec<Release> = list.into_iter().filter(|r| !hidden_artist(&st.library, &r.artist)).take(20).collect();
-        st.feeds.new_releases = shown;
+        // Signed in or out meanwhile: these are another account's artists.
+        if scope_in(&st) != scope {
+            return;
+        }
+        // Followed meanwhile (here or on another device): those are still to
+        // load. Unfollowed: their releases go.
+        let now = release_artists(&st);
+        missing = now.iter().filter(|n| !artists.contains(n)).cloned().collect();
+        artists = now;
+        if missing.is_empty() {
+            list.retain(|r| artists.iter().any(|a| r.artist.eq_ignore_ascii_case(a)));
+            list.sort_by(|a, b| b.released.cmp(&a.released));
+            let shown: Vec<Release> = list.iter().filter(|r| !hidden_artist(&st.library, &r.artist)).take(20).cloned().collect();
+            st.feeds.new_releases = shown;
+            break st.feeds.epoch == epoch;
+        }
+    };
+    save_releases_cache(&scope, &artists, &list);
+    *done = Some(Instant::now());
+    // After a reload the feeds may be empty for a moment: that load shows the
+    // list itself.
+    if current {
+        emit_feeds(core);
+    }
+}
+
+impl Core {
+    /// Only "New from artists you follow", complete when this returns (the
+    /// MCP tool; Home shows the row before its releases are fresh).
+    pub(crate) async fn load_new_releases(self: &Arc<Self>) {
+        sync_glyph_follows(self);
+        let (asked, epoch) = (Instant::now(), self.st().feeds.epoch);
+        if !restore_releases(self) {
+            refresh_releases(self, asked, epoch).await;
+        }
     }
 }
 
 /// Follow / unfollow: only that artist's releases join or leave the row.
 pub fn follow_changed(core: &Arc<Core>, name: String, now: bool) {
-    const DAYS: u32 = 56;
     if !now {
         let scope = scope_of(core);
         let artists: Vec<String> = core.st().library.followed.iter().take(40).map(|a| a.name.clone()).collect();
@@ -246,7 +370,7 @@ pub fn follow_changed(core: &Arc<Core>, name: String, now: bool) {
     let Some(b) = core.backend() else { return };
     let core = core.clone();
     crate::rt::spawn(async move {
-        let Ok(found) = b.new_releases(vec![name], DAYS).await else { return };
+        let Ok(found) = b.new_releases(vec![name], RELEASE_DAYS).await else { return };
         let scope = scope_of(&core);
         let artists: Vec<String> = core.st().library.followed.iter().take(40).map(|a| a.name.clone()).collect();
         let list = {
@@ -265,39 +389,116 @@ pub fn follow_changed(core: &Arc<Core>, name: String, now: bool) {
     });
 }
 
-/// Loads "Recommended for you", "Popular right now" and the new releases;
-/// every stage that is ready goes to the UI as a `home` event.
-pub async fn load_feeds(core: &Arc<Core>) -> Value {
-    let scope = scope_of(core);
-    // Last session's feeds on screen at once (also before the backend is
-    // up); the fresh ones replace them as they arrive.
+/// Last session's rows, for the parts of Home that are empty now.
+struct SavedRows {
+    /// Trending and recommendations.
+    feeds: Option<(Vec<Track>, Vec<Track>)>,
+    charts: Option<CommunityCharts>,
+    mixes: Option<SavedMixes>,
+}
+
+/// Reads them without the state lock: the files can be slow on a phone.
+fn read_saved_rows(core: &Core, scope: &std::path::Path) -> SavedRows {
+    let (feeds, charts, mixes, server) = {
+        let st = core.st();
+        (feeds_empty(&st), charts_empty(&st), st.feeds.mixes.is_empty() && st.config.taste.enabled, st.config.effective_server_url().to_string())
+    };
+    SavedRows {
+        feeds: if feeds { load_feeds_cache(scope, STALE_FEEDS_S) } else { None },
+        charts: if charts { load_charts_cache(scope, &server) } else { None },
+        mixes: if mixes { glyph_core::paths::read_json(&saved_mixes_path(scope)) } else { None },
+    }
+}
+
+fn feeds_empty(st: &crate::controller::State) -> bool {
+    st.feeds.trending.is_empty() && st.feeds.recs.is_empty()
+}
+
+fn charts_empty(st: &crate::controller::State) -> bool {
+    let f = &st.feeds;
+    f.chart_stats.is_none() && f.community_liked.is_empty() && f.community_played.is_empty() && f.community_hot.is_empty()
+}
+
+/// Shows the saved rows. Another load may have filled some of them since they
+/// were read: those stay.
+fn restore_rows(st: &mut crate::controller::State, saved: SavedRows) {
+    if let Some((trending, recs)) = saved.feeds.filter(|_| feeds_empty(st)) {
+        let t: Vec<Track> = trending.into_iter().filter(|t| feed_ok(st, t)).collect();
+        let r: Vec<Track> = recs.into_iter().filter(|t| feed_ok(st, t) && !st.library.taste.is_excluded(t)).collect();
+        st.feeds.trending = t;
+        st.feeds.recs = r;
+    }
+    if let Some(charts) = saved.charts.filter(|_| charts_empty(st)) {
+        apply_charts(st, charts);
+    }
+    if let Some(mixes) = saved.mixes {
+        restore_mixes(st, mixes);
+    }
+}
+
+/// "Popular right now" and the community charts go on screen (and the charts
+/// to disk) while the recommendations still load.
+fn show_charts(core: &Core, scope: &std::path::Path, trending: &[Track], community: CommunityCharts) {
+    let server = core.st().config.effective_server_url().to_string();
+    save_charts_cache(scope, &server, &community);
     {
         let mut st = core.st();
-        if st.feeds.trending.is_empty() && st.feeds.recs.is_empty() {
-            if let Some((trending, recs)) = load_feeds_cache(&scope, STALE_FEEDS_S) {
-                let t: Vec<Track> = trending.into_iter().filter(|t| feed_ok(&st, t)).collect();
-                let r: Vec<Track> = recs.into_iter().filter(|t| feed_ok(&st, t) && !st.library.taste.is_excluded(t)).collect();
-                st.feeds.trending = t;
-                st.feeds.recs = r;
-            }
+        // Offline: keep what is on screen instead of an empty row.
+        if !trending.is_empty() || st.feeds.trending.is_empty() {
+            let list: Vec<Track> = trending.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
+            st.feeds.trending = list;
+        }
+        apply_charts(&mut st, community);
+    }
+    emit_feeds(core);
+}
+
+/// Loads "Recommended for you", "Popular right now" and the new releases;
+/// every stage that is ready goes to the UI as a `home` event. The releases
+/// come last, also after this returned.
+pub async fn load_feeds(core: &Arc<Core>) -> Value {
+    // Last session's feeds on screen at once (also before the backend is
+    // up); the fresh ones replace them as they arrive.
+    let (scope, epoch) = loop {
+        let scope = scope_of(core);
+        let saved = read_saved_rows(core, &scope);
+        let mut st = core.st();
+        // Signed in or out while the files were read: they are not this account's.
+        if scope_in(&st) != scope {
+            continue;
         }
         if st.feeds.loading {
             drop(st);
             return feeds_json(core);
         }
+        restore_rows(&mut st, saved);
         st.feeds.loading = true;
+        break (scope, st.feeds.epoch);
+    };
+    let asked = Instant::now();
+    let releases_fresh = restore_releases(core);
+    emit_feeds(core);
+    let out = load_rows(core, scope, epoch).await;
+    // Only now: the releases take up to 80 and more catalog requests, and
+    // "Popular right now" would wait behind them. A reload meanwhile
+    // (another epoch) loads them itself.
+    if !releases_fresh && core.backend().is_some() && core.st().feeds.epoch == epoch {
+        let core = core.clone();
+        crate::rt::spawn(async move { refresh_releases(&core, asked, epoch).await });
     }
-    let epoch = core.st().feeds.epoch;
+    out
+}
+
+/// Everything of [`load_feeds`] but the new releases.
+async fn load_rows(core: &Arc<Core>, scope: std::path::PathBuf, epoch: u64) -> Value {
     // A reload (sign-in, sign-out, feedback) came after this load started.
     let stale = |core: &Arc<Core>| core.st().feeds.epoch != epoch;
-    emit_feeds(core);
-    load_new_releases(core).await;
+    sync_glyph_follows(core);
     sync_glyph_likes(core);
     let Some(b) = core.backend() else {
         core.st().feeds.loading = false;
         return feeds_json(core);
     };
-    emit_feeds(core);
     // Data saver: reuse the last feeds for up to 12 hours.
     if core.st().config.storage.data_saver {
         if let Some((trending, recs)) = load_feeds_cache(&scope, 12 * 3600) {
@@ -372,9 +573,17 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
             out.truncate(6);
             out
         };
-        let (trending, community, server_resp) = futures::join!(
-            b.trending(30),
-            b.community_charts(20),
+        // The charts do not wait for the recommendations (up to 10 s).
+        let charts = async {
+            let (trending, community) = futures::join!(b.trending(30), b.community_charts(20));
+            let trending = trending.unwrap_or_default();
+            if !stale(core) {
+                show_charts(core, &scope, &trending, community);
+            }
+            trending
+        };
+        let (trending, server_resp) = futures::join!(
+            charts,
             crate::taste::run_server_recommend(
                 core,
                 glyph_core::taste::TastePurpose::Home,
@@ -383,13 +592,8 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
                 Some(20),
             ),
         );
-        let trending = trending.unwrap_or_default();
         if stale(core) {
             return feeds_json(core);
-        }
-        {
-            let mut st = core.st();
-            apply_charts(&mut st, community);
         }
         if let Some(resp) = server_resp {
             if !resp.recommendations.is_empty() || !resp.mixes.is_empty() {
@@ -397,9 +601,6 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
                 let date_key = crate::taste::today_key();
                 {
                     let mut st = core.st();
-                    if !trending.is_empty() || st.feeds.trending.is_empty() {
-                        st.feeds.trending = trending.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
-                    }
                     let recs: Vec<Track> = resp
                         .recommendations
                         .into_iter()
@@ -525,16 +726,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
     if stale(core) {
         return feeds_json(core);
     }
-    {
-        let mut st = core.st();
-        // Offline: keep what is on screen instead of an empty row.
-        if !trending.is_empty() || st.feeds.trending.is_empty() {
-            let list: Vec<Track> = trending.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
-            st.feeds.trending = list;
-        }
-        apply_charts(&mut st, community);
-    }
-    emit_feeds(core);
+    show_charts(core, &scope, &trending, community);
     // Songs suggested by several seeds, onboarding picks, and collaborative artists.
     let mut found: Vec<(Track, f32)> = Vec::new();
     let mut sources = std::collections::HashMap::<String, Vec<String>>::new();

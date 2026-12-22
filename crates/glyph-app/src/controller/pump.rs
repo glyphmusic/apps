@@ -124,6 +124,10 @@ impl Core {
                         last_downloads = now;
                         if let Some(b) = core.backend() {
                             b.refresh_downloads();
+                            // An expired session would make the next song wait.
+                            if was_playing || !core.is_ui_hidden() {
+                                b.keep_media_access();
+                            }
                         }
                     }
                     let sec_due = now.duration_since(last_sec) >= Duration::from_secs(1);
@@ -149,7 +153,7 @@ impl Core {
                     crate::account::set_jam_active(crate::jam::jam_active());
                     // Writes wait a moment so a burst of changes is one save.
                     if sec_due {
-                        core.save_if_dirty();
+                        core.save_due();
                     }
                 }
             })

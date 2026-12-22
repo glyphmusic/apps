@@ -907,13 +907,17 @@ export interface BackendEvents {
   search: SearchResults;
   home: HomeFeeds;
   artist: ArtistPage;
-  lyrics: { key: string; lyrics: Lyrics | null; loading: boolean };
+  /** Songs of an album found so far, while the `album` command still looks for more. */
+  album: { title: string; artist: string; tracks: Track[] };
+  /** `better`: a slow source brought better lyrics than the ones shown first. */
+  lyrics: { key: string; lyrics: Lyrics | null; loading: boolean; better?: boolean };
   /** `key`: an i18n key the UI translates (the Rust side sends keys, not words). */
   /** `sub_key`: an i18n key for the second line. `kind` "plain": title and text only, no icon. */
   toast: { text: string; key?: string; vars?: Record<string, string | number>; sub?: string; sub_key?: string; code?: string; kind?: "ok" | "info" | "warn" | "plain";
     /** A button on the toast: `key` is its i18n text, `command` the backend command it calls (e.g. "reveal_path"). */
     action?: { key: string; command: string; args?: Record<string, unknown> } };
-  download: { key: string; progress: number | null; done: boolean };
+  /** `saved` (with `done`): the song is on this device now, the downloads list itself can follow a little later. */
+  download: { key: string; progress: number | null; done: boolean; saved?: boolean };
   /** The core's view of the internet (phones): rows grey out what cannot play offline. */
   net: { offline: boolean };
   /** A song's spatial check finished (`spatial_check`): `key` is "<source>:<id>"; more than 2 channels = a real 5.1 / 7.1 version. */

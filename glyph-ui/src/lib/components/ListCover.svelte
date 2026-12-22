@@ -33,6 +33,7 @@
   import ArtistAvatar from "./ArtistAvatar.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
+  import { artworkTier } from "./artwork";
   import { accentTile, themeColors } from "../theme";
   import type { ListKey } from "../api/types";
   import { cornerPx } from "../corners";
@@ -60,12 +61,18 @@
     });
   });
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
+  // Picture size per tile, same rule as Cover: four covers get a quarter each,
+  // with two or three a tile keeps the full height. Derived, so a resize only
+  // asks again when it needs another size.
+  const quarterTier = $derived(artworkTier(size / 2));
+  const tallTier = $derived(artworkTier(size));
   $effect(() => {
     void app.coverGeneration;
     const ds = dataSaver;
     if (!mosaic || own?.cover || !near) return;
     const ts = tracks;
     if (ts.length < 2) { urls = []; return; }
+    const tiers = [tallTier, quarterTier];
     let alive = true;
     const ac = new AbortController();
     const b = backend();
@@ -91,8 +98,10 @@
         urls = [];
         return;
       }
-      // Phase 2 & 3: upgrade mosaic tiles medium -> high in the background unless Data Saver is on.
-      if (ds) return;
+      // Phase 2 & 3: upgrade mosaic tiles medium -> high in the background, as far
+      // as their shown size needs it, unless Data Saver is on.
+      const tier = tiers[lowOut.length >= 4 ? 1 : 0];
+      if (ds || tier === "low") return;
       const upgraded = [...lowOut];
       if (b.coverMedium) {
         await Promise.all(
@@ -104,7 +113,7 @@
           }),
         );
       }
-      if (!b.coverHigh) return;
+      if (!b.coverHigh || (tier === "med" && b.coverMedium)) return;
       await Promise.all(
         lowTracks.map(async (t, idx) => {
           const high = await b.coverHigh!(t, ac.signal).catch(() => null);

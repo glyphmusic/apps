@@ -597,6 +597,25 @@ impl Stats {
         m.into_iter().filter(|(k, _)| k.len() == 7).collect()
     }
 
+    /// Songs played late at night on this device (local hours 22 to 4, like
+    /// the night period in Taste), newest first, each song once.
+    pub fn night_tracks(&self, limit: usize) -> Vec<&Track> {
+        use chrono::{Local, TimeZone, Timelike};
+        let mut seen = std::collections::HashSet::new();
+        self.timeline
+            .iter()
+            .filter(|(at, _, _)| {
+                let at = i64::try_from(*at).ok().and_then(|at| Local.timestamp_opt(at, 0).single());
+                at.is_some_and(|t| t.hour() >= 22 || t.hour() <= 4)
+            })
+            .filter_map(|(_, month, key)| {
+                let song = self.months.get(month)?.tracks.get(key)?;
+                seen.insert(key.as_str()).then_some(&song.track)
+            })
+            .take(limit)
+            .collect()
+    }
+
     /// This device's months as sync items: (key, value).
     pub fn sync_items(&self, device: &str) -> Vec<(String, serde_json::Value)> {
         self.months.iter().map(|(m, s)| (format!("{device}:{m}"), serde_json::to_value(s).unwrap_or_default())).collect()

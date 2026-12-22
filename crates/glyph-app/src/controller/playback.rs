@@ -295,7 +295,7 @@ impl Core {
         if adopted.is_some() {
             *self.playback_pos_saved.lock().unwrap_or_else(|e| e.into_inner()) = None;
             self.playback_changed();
-            self.library_changed_soon();
+            self.listening_changed_soon();
             self.emit_queue();
             self.emit_player();
             if let Some(b) = self.backend() {
@@ -309,7 +309,7 @@ impl Core {
         // Look up the source first; the rest of the UI updates meanwhile.
         self.load_current(track, seq);
         self.emit_queue();
-        self.library_changed_soon();
+        self.listening_changed_soon();
     }
 
     /// Finds the source of the current song, then plays it. Before the
@@ -325,6 +325,9 @@ impl Core {
             self.playback_offline(seq);
             return;
         };
+        if let Some(server) = backend.media_server() {
+            glyph_audio::http::preconnect(&server);
+        }
         let core = self.clone();
         crate::rt::spawn(async move {
             let key = glyph_core::dedupe::track_key(&track);

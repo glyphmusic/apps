@@ -74,10 +74,12 @@
     {:else}
       <HomeSection icon="music-2" {title} more={show}>
         {#if block.style === "cards"}
-          <HScroll>
-            {#each tracks as track, index (trackKey(track))}
-              <SongCard {track} onplay={() => app.play(tracks, index, context)} />
-            {/each}
+          <HScroll total={tracks.length}>
+            {#snippet children(n)}
+              {#each tracks.slice(0, n) as track, index (trackKey(track))}
+                <SongCard {track} onplay={() => app.play(tracks, index, context)} />
+              {/each}
+            {/snippet}
           </HScroll>
         {:else}
           <div class="rows" data-part="block-rows">

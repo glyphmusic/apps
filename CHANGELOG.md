@@ -1,10 +1,24 @@
-## Unreleased
+## 0.21.0 - 2026-12-22
 
 - Windows can reload the affected window if its renderer crashes during playback. Glyph also lets WebView2 manage its JavaScript heap while keeping the desktop RAM budget ([#113](https://github.com/glyphmusic/apps/issues/113)).
 - Songs from CSV and other playlist exports can play online again. Previously imported playlists work without importing them again ([#112](https://github.com/glyphmusic/apps/issues/112)).
-- Glyph draws the default background more efficiently on phones. When Android reports heat stress, Glyph pauses animated backgrounds and audio analysis for recommendations until the phone cools down ([#111](https://github.com/glyphmusic/apps/issues/111)).
-- Guests hear full songs from enabled providers first. When no match is available, Glyph uses the visible YouTube player. Music downloads through a Glyph server require sign-in.
+- Phones stay cooler while Glyph is open. The background and the progress bar no longer redraw the screen 60 times a second during playback, as they did since 0.18.4, and falling snow and similar decorations of a theme (Jolly) take far less power. When Android reports heat stress, Glyph pauses animated backgrounds and audio analysis for recommendations until the phone cools down ([#111](https://github.com/glyphmusic/apps/issues/111)).
+- Guests hear full songs from enabled providers first. When no match is available, Glyph plays the song from YouTube without showing a video window in the apps. Music downloads through a Glyph server require sign-in.
 - r-dlp is no longer compiled into Glyph releases. The default extractor can be downloaded optionally from Settings > Playback > Sources with a checksum and signature check. yt-dlp remains optional as well.
+- The web player shows album songs as soon as they are found instead of waiting for every source. The play button keeps showing that a song loads after a skip, and playlists show up sooner in search.
+- The full-width cover in the mobile player is larger. Title and controls sit lower with less empty space between them.
+- Glyph starts faster and Home opens almost twice as fast when you come back to it. Cards off to the side follow a moment later, the text no longer jumps while the font loads, and mixes and charts from last time show right away.
+- Recommendations, charts and mixes on Home no longer wait for the new releases of every artist you follow.
+- Lyrics show much sooner: saved ones at once, also offline, and new ones without waiting for the slowest source. Better ones replace them when they arrive.
+- Covers on a new page fill in together instead of one by one, and playlist covers in lists load small pictures.
+- Without a connection, saved songs and covers are ready right after the start instead of after several seconds.
+- Coming back to the app, large libraries and playlist downloads no longer make it stall. Listening history is saved with much less writing.
+- Less battery use on phones in the background: fewer connections during playback, and no regular checks when nobody is signed in.
+- The web player opens without waiting for the server and updates only what changed in your library.
+- Songs start faster. Glyph asks the server and YouTube at the same time, opens the connection while it looks a song up, and keeps the source for a few minutes, so next, previous and a replay start at once. A click on a song that is still being prepared continues that instead of starting over.
+- Resting the pointer on a song in search, on Home and in recommendations now prepares it, as in lists. Pressing the mouse button starts the lookup right away.
+- In the web player, the first YouTube song starts sooner, and the backup for browsers that block YouTube plays while it loads instead of loading the whole song first.
+- The first-start tips no longer appear on top of the "New look" notice or other dialogs. New installs no longer get the "New look" notice.
 
 ## 0.20.7 - 2026-12-21
 

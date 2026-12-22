@@ -496,7 +496,7 @@ async function artistsMeta(names: string[]) {
 }
 
 export const server = {
-  health: () => getJson<HealthResponse>("/v1/health", {}, undefined, undefined, false),
+  health: (signal?: AbortSignal) => getJson<HealthResponse>("/v1/health", {}, signal, undefined, false),
 
   /** `/v1/search?q=` NDJSON: calls `onEvent` for every line until `done`. */
   async search(q: string, page: number, onEvent: (e: SearchEvent) => void, signal?: AbortSignal): Promise<void> {

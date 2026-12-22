@@ -43,8 +43,27 @@
     try { fetch("/" + token + "/event", { method: "POST", body: j, keepalive: true }).catch(function () {}); } catch (e) {}
   }
   function raw(s) { if (hasIpc) window.ipc.postMessage(s); }
-  function err(m) { post({ t: "error", msg: String(m) }); $msg.textContent = "ERR " + m; $msg.style.display = "flex"; }
-  function state(v) { post({ t: "state", v: v }); if (v === "playing") $msg.style.display = "none"; }
+  function err(m) { stopWatch(); post({ t: "error", msg: String(m) }); $msg.textContent = "ERR " + m; $msg.style.display = "flex"; }
+  function state(v) {
+    post({ t: "state", v: v });
+    if (v === "playing") $msg.style.display = "none";
+    if (v !== "buffering") playing = v === "playing";
+    if (v === "buffering" && startTimer) watchStart();
+    if (v === "playing" || v === "ended") stopWatch();
+  }
+
+  // The player is not on screen, so nobody can click into it. A video that
+  // does not start by itself is reported and Glyph goes on to the next song.
+  var START_MS = 30000, startTimer = 0, playing = false;
+  function stopWatch() { clearTimeout(startTimer); startTimer = 0; }
+  function watchStart() {
+    stopWatch();
+    startTimer = setTimeout(function () {
+      startTimer = 0;
+      if (adapter) adapter.pause();
+      err("the player did not start");
+    }, START_MS);
+  }
 
   var scripts = {};
   function loadScript(src, cb) {
@@ -143,10 +162,12 @@
       provider = prov;
       if (!adapters[prov]) adapters[prov] = prov === "youtube" ? youtube() : soundcloud();
       adapter = adapters[prov];
+      playing = false;
+      if (autoplay) watchStart(); else stopWatch();
       adapter.load(id, autoplay);
     },
-    play: function () { if (adapter) adapter.play(); },
-    pause: function () { if (adapter) adapter.pause(); },
+    play: function () { if (!adapter) return; if (!playing) watchStart(); adapter.play(); },
+    pause: function () { stopWatch(); if (adapter) adapter.pause(); },
     seek: function (s) { if (adapter) adapter.seek(s); },
     volume: function (v) { volume = v; if (adapter) adapter.volume(v); }
   };

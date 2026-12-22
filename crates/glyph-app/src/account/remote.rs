@@ -842,7 +842,9 @@ impl Acct {
         self.report_state();
         // Poll interval: without the live line nothing wakes this app for a
         // command, so it asks more often. When the live line is healthy, rely
-        // on push events and keep only a slow keepalive poll.
+        // on push events and keep only a slow keepalive poll. In the
+        // background each poll wakes the phone's radio, and the server counts
+        // a device with an open line as online without them.
         let hidden = core.is_ui_hidden();
         let playing = core.player_state().is_some_and(|s| s.status == Status::Playing);
         let (skip, owner_state) = {
@@ -855,9 +857,13 @@ impl Acct {
             } else if (DEVICES_OPEN.load(Ordering::Relaxed) || controlling) && !live_ok {
                 2
             } else if hidden {
-                if g.live.is_some() {
+                if live_ok {
+                    600
+                } else if g.live.is_some() {
                     90
                 } else {
+                    // Below the server's COMMAND_TTL (30 s) and PRESENCE_TTL
+                    // (45 s), or commands expire before they are fetched.
                     20
                 }
             } else if live_ok || (g.live.is_some() && !has_peers) {

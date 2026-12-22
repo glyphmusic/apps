@@ -26,6 +26,7 @@
   import { rating, trackKey, type ListKey, type Track } from "../../api/types";
   import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
   import { isElsewhere, checkLocalHere, elsewhereLabel } from "../../local-here.svelte";
+  import { warmSong } from "../../warm-song";
   let {
     tracks, index, kind = "section", from = null, context, lyric = null, chip,
   }: {
@@ -60,7 +61,7 @@
   const stop = (f: () => void) => (e: MouseEvent) => { e.stopPropagation(); f(); };
 </script>
 
-<div data-part="song-row" class="row" class:lyrics={!!lyric} class:off={blocked || unavailable || elsewhere} class:sel={selected} class:menu={app.ctx?.track === tr} title={elsewhere ? t("tip.local_elsewhere") : unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, play)} role="row" tabindex="-1">
+<div data-part="song-row" class="row" class:lyrics={!!lyric} class:off={blocked || unavailable || elsewhere} class:sel={selected} class:menu={app.ctx?.track === tr} title={elsewhere ? t("tip.local_elsewhere") : unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} use:warmSong={{ track: tr, off: blocked || unavailable || elsewhere || playing }} onclick={play} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, play)} role="row" tabindex="-1">
   <Cover track={tr} size={44} radius={6} />
   <div data-part="song-meta" class="tx">
     <div data-part="song-title" class="tl" class:on={playing}>

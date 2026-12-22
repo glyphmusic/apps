@@ -39,7 +39,10 @@
   import MusicBrowse from "./MusicBrowse.svelte";
   import { glass } from "../glass/glass.svelte";
   import { homeSections } from "./home/sections.svelte";
+  import { provideShelves } from "./home/card-fill.svelte";
   import { setTab } from "../settings/settings.svelte";
+
+  provideShelves();
 
   const music = $derived(glass.musicStyle && !app.compact);
   const parts = $derived(music
@@ -102,6 +105,14 @@
     }
     return out;
   });
+  // The tallest card decides how high the row is (a playlist adds its date).
+  // It is there from the start, so filling the row does not move the page.
+  const tallest = $derived.by(() => {
+    const lines = (it: HomeRecentEntry) => it.kind === "song" ? 0
+      : it.kind === "list" && it.list.kind === "playlist" && app.playlist(it.list.id)?.created_at ? 2 : 1;
+    return recent.reduce((max, it, i) => (lines(it) > lines(recent[max]) ? i : max), 0);
+  });
+  const firstRecent = (n: number) => n > tallest ? recent.slice(0, n) : [...recent.slice(0, n), recent[tallest]];
   /** Recently played songs only (what a click on a song plays from). */
   // A new library (no likes, playlists, albums or history) shows no greeting,
   // no quick cards and no "Recently played": only what is actually there.
@@ -120,6 +131,8 @@
   const communityPlayed = $derived(uniqBy((app.home.community_played ?? []).filter((x) => app.allowed(x)), trackKey));
   const releases = $derived(uniqBy(app.home.new_releases, (r) => r.id).filter((r) => !isReleaseHidden(r)));
   const loading = $derived(app.home.loading && !recs.length && !hot.length && !mixes.length && !communityLiked.length && !communityPlayed.length);
+  // The charts arrive before the recommendations: their placeholder stays.
+  const recsLoading = $derived(app.home.loading && !recs.length);
   // Only evaluated for a look that asks for native Home blocks. Keep these
   // tracks in the app, using the same filtered feeds as the built-in shelves.
   const feeds = $derived({
@@ -184,16 +197,18 @@
       {:else if part === "recent"}
         {#if recent.length}
           <HomeSection section={part} icon="disc-3" title={t("home.recent")} accent={t("home.recent.hl")} more={() => app.openListView({ kind: "recent" })}>
-            <HScroll>
-              {#each recent as it, i (it.key)}
-                {#if it.kind === "song"}
-                  <SongCard track={it.track} onplay={() => playRecent(it.track)} from={{ list: { kind: "recent" }, index: i }} />
-                {:else if it.kind === "artist"}
-                  <ArtistCard name={it.name} track={it.track} />
-                {:else if it.kind === "list"}
-                  <ListCard list={it.list} />
-                {/if}
-              {/each}
+            <HScroll total={recent.length}>
+              {#snippet children(n)}
+                {#each firstRecent(n) as it, i (it.key)}
+                  {#if it.kind === "song"}
+                    <SongCard track={it.track} onplay={() => playRecent(it.track)} from={{ list: { kind: "recent" }, index: i }} />
+                  {:else if it.kind === "artist"}
+                    <ArtistCard name={it.name} track={it.track} />
+                  {:else if it.kind === "list"}
+                    <ListCard list={it.list} />
+                  {/if}
+                {/each}
+              {/snippet}
             </HScroll>
           </HomeSection>
         {/if}
@@ -205,14 +220,18 @@
                 <IconButton name="x" size={22} box={app.compact ? 44 : 36} label={t("home.hide_releases")}
                   onclick={() => hideHomeReleases(releases)} />
               {/snippet}
-              <HScroll>{#each releases as r (r.id)}<div class="rel" out:leave={{ duration: fx.reduce ? 0 : 240, axis: "x" }}><ReleaseCard release={r} /></div>{/each}</HScroll>
+              <HScroll total={releases.length}>
+                {#snippet children(n)}{#each releases.slice(0, n) as r (r.id)}<div class="rel" out:leave={{ duration: fx.reduce ? 0 : 240, axis: "x" }}><ReleaseCard release={r} /></div>{/each}{/snippet}
+              </HScroll>
             </HomeSection>
           </div>
         {/if}
       {:else if part === "mixes"}
         {#if mixes.length && !loading}
           <HomeSection section={part} icon="sparkles" title={t("taste.home.mixes")} accent={t("home.for_you")} more={() => app.navigate("taste")} moreLabel={t("taste.title")}>
-            <HScroll>{#each mixes as mix, i (mix.id)}<MixCard {mix} n={i + 1} />{/each}</HScroll>
+            <HScroll total={mixes.length}>
+              {#snippet children(n)}{#each mixes.slice(0, n) as mix, i (mix.id)}<MixCard {mix} n={i + 1} />{/each}{/snippet}
+            </HScroll>
           </HomeSection>
         {/if}
       {:else if part === "personalized"}
@@ -221,15 +240,17 @@
             popular={[...hot, ...trending, ...communityPlayed, ...communityLiked]} />
         {/if}
       {:else if part === "recs"}
-        {#if showRecs && (loading || recs.length)}
-          <SkeletonSwap {loading}>
+        {#if showRecs && (recsLoading || recs.length)}
+          <SkeletonSwap loading={recsLoading}>
             {#snippet skeleton()}
               <HomeSection section={part} icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")}>
                 <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-recs" {i} />{/each}</HScroll>
               </HomeSection>
             {/snippet}
             <HomeSection section={part} icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")} more={showAll(t("home.recs"), iconOv.style === "filled" ? "heart-fill" : "heart", recs, "recs")}>
-              <HScroll>{#each recs as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(recs, i)} />{/each}</HScroll>
+              <HScroll total={recs.length}>
+                {#snippet children(n)}{#each recs.slice(0, n) as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(recs, i)} />{/each}{/snippet}
+              </HScroll>
             </HomeSection>
           </SkeletonSwap>
         {/if}

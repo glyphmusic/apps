@@ -40,7 +40,7 @@ pub(super) async fn new_releases(core: &Arc<Core>, args: &Value) -> Value {
     if core.st().library.followed.is_empty() {
         return ok(json!({ "releases": [], "note": "The user follows no artists yet (follow_artist)." }));
     }
-    crate::commands::load_feeds(core).await;
+    core.load_new_releases().await;
     let releases: Vec<Value> = core.st().feeds.new_releases.iter().take(limit).map(crate::dto::release).collect();
     ok(json!({ "releases": releases }))
 }

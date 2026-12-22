@@ -7,6 +7,7 @@
   import Icon from "../components/Icon.svelte";
   import MixCover from "../brand/MixCover.svelte";
   import Cover from "../components/Cover.svelte";
+  import { artworkTier } from "../components/artwork";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import DownloadBadge from "../components/DownloadBadge.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
@@ -49,11 +50,15 @@
   let mosaicUrls = $state<string[]>([]);
   const artSig = $derived(tracks.slice(0, 10).map(trackKey).join("|"));
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
+  // Picture size per tile, see ListCover.
+  const quarterTier = $derived(artworkTier(art / 2));
+  const tallTier = $derived(artworkTier(art));
   $effect(() => {
     void artSig;
     const ds = dataSaver;
     const ts = tracks.slice(0, 12);
     if (ts.length < 2 || rule || section.mix) { mosaicUrls = []; return; }
+    const tiers = [tallTier, quarterTier];
     let alive = true;
     const ac = new AbortController();
     const b = backend();
@@ -75,7 +80,8 @@
         addLow(tr, await askLow(tr));
       }
       if (alive && lowOut.length < 2) { mosaicUrls = []; return; }
-      if (ds) return;
+      const tier = tiers[lowOut.length >= 4 ? 1 : 0];
+      if (ds || tier === "low") return;
       const upgraded = [...lowOut];
       if (b.coverMedium) {
         await Promise.all(
@@ -87,7 +93,7 @@
           }),
         );
       }
-      if (!b.coverHigh) return;
+      if (!b.coverHigh || (tier === "med" && b.coverMedium)) return;
       await Promise.all(
         lowTracks.map(async (tr, idx) => {
           const high = await b.coverHigh!(tr, ac.signal).catch(() => null);

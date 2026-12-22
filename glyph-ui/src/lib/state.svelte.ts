@@ -7,14 +7,14 @@ import { mixLabel } from "./brand/mix-cover";
 import { fmtTime, uniqBy } from "./fmt";
 import { admin } from "./admin/admin.svelte";
 import { statsState } from "./pages/stats/stats.svelte";
-import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
+import { altIndex, loadAlternatives, lyr, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
 import { importedSource, trackImports, updateSaves } from "./playlist-saves.svelte";
 import { backend, connect, type Backend } from "./api/backend";
 import type {
   Account, ArtistPage, BackendState, Config, DailyMix, DeezerPlaylist, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
-import { SvelteMap } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { artistLine, resumeTrackArtists } from "./state/track-artists.svelte";
 import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
 import { setLang, t, tf } from "./i18n.svelte";
@@ -75,6 +75,8 @@ class App {
   /** Keys of liked / downloaded / disliked songs: O(1) lookup for rows & menus. */
   private likedKeys = $derived(new Set(this.library.liked.map(trackKey)));
   private downloadedKeys = $derived(new Set(this.library.downloads.map(trackKey)));
+  /** Songs saved since the last downloads list came. During a batch that list comes only every few seconds. */
+  private readonly savedKeys = new SvelteSet<string>();
   private dislikedKeys = $derived(new Set(this.library.disliked_tracks ?? []));
   queue = $state<QueueState>({ items: [], index: null, user: 0 });
   embedUrl = $state("");
@@ -439,6 +441,7 @@ class App {
       // A song that is in the downloads is done, even if its "done" event got lost
       // (e.g. the phone app was in the background): no busy ring next to the download mark.
       if (!patch || patch.downloads) {
+        this.savedKeys.clear();
         for (const tr of this.library.downloads) {
           const k = trackKey(tr);
           if (k in this.downloading) delete this.downloading[k];
@@ -480,10 +483,18 @@ class App {
       if (h.community_played?.length) syncTrackRatings(h.community_played);
       if (h.community_hot?.length) syncTrackRatings(h.community_hot);
       this.home = this.withoutBreaks(h);
-      if (!h.loading && (h.recs.length || h.trending.length || h.community_liked?.length || h.community_played?.length || h.community_hot?.length)) homeCacheSave($state.snapshot(h) as HomeFeeds);
+      if (!h.loading && (h.recs.length || h.trending.length || h.community_liked?.length || h.community_played?.length || h.community_hot?.length)) homeCacheSave($state.snapshot(h) as HomeFeeds, this.account?.handle ?? "");
     });
     api.on("artist", (a) => this.artistState.cacheArtist(a));
-    api.on("lyrics", (l) => { if (l.key === this.lyrics.key || l.key === this.currentKey) this.lyrics = l; });
+    api.on("album", (a) => {
+      const l = this.openList;
+      if (this.view !== "list" || l?.kind !== "album" || !l.loading || l.deezerPlaylist || l.profilePlaylistId || !sameList(l, { kind: "album", ...a })) return;
+      this.openList = { ...l, tracks: a.tracks, cover: this.realAlbumCover(l.cover, a.tracks) };
+    });
+    api.on("lyrics", (l) => {
+      if ("better" in l) this.showBetterLyrics(l.key, l.lyrics);
+      else if (l.key === this.lyrics.key || l.key === this.currentKey) this.lyrics = l;
+    });
     api.on("toast", (m) => {
       if (m.key === "toast.radio_empty" || m.key === "toast.radio_error") this.radioPending = null;
       let text = m.key ? (m.vars ? tf(m.key, m.vars) : t(m.key)) : m.text;
@@ -516,7 +527,10 @@ class App {
         a ? { label: t(a.key), run: () => { void backend().call(a.command, a.args ?? {}); } } : undefined,
         isProblem, code);
     });
-    api.on("download", (d) => { if (d.done) delete this.downloading[d.key]; else this.downloading[d.key] = d.progress; });
+    api.on("download", (d) => {
+      if (d.saved) this.savedKeys.add(d.key);
+      if (d.done) delete this.downloading[d.key]; else this.downloading[d.key] = d.progress;
+    });
     api.on("devices", (d) => {
       this.devices = d;
       audioFx.setRemoteMode(d.some((x) => x.active && x.kind === "account"));
@@ -612,6 +626,8 @@ class App {
               for (const fn of this.backendPlayerListeners) fn(s.player.status);
             }
             if (s.queue) {
+              // Settles an edit made just before leaving: its own event was dropped.
+              this.queueSettled();
               this.queue = s.queue;
               this.artistState.scheduleUpcomingArtistPreload();
             }
@@ -690,6 +706,12 @@ class App {
     return this.audioPlaying || performance.now() < this.clockUntil;
   }
 
+  /** On phones a playing song only moves the time and a thin progress bar.
+   *  Ten steps a second look the same, a redraw per frame warms the phone (#111). */
+  private clockEveryFrame() {
+    return performance.now() < this.clockUntil || (this.audioPlaying && !this.compact);
+  }
+
   private tickClock(now = performance.now()) {
     this.clock = now;
     const sec = Math.floor(now / 1000);
@@ -705,11 +727,12 @@ class App {
     this.clockTimer = 0;
     const visible = !document.hidden;
     const moving = this.clockAnimating();
-    if (visible && moving && document.hasFocus()) {
+    const focused = document.hasFocus();
+    if (visible && focused && this.clockEveryFrame()) {
       // Player reports can arrive between frames. Keep the same animation clock.
       this.stopClockFrames ??= animateUi(() => {
         this.tickClock();
-        if (!document.hasFocus() || !this.clockAnimating()) this.scheduleClock();
+        if (!document.hasFocus() || !this.clockEveryFrame()) this.scheduleClock();
       });
       return;
     }
@@ -720,7 +743,7 @@ class App {
       this.clockTimer = window.setTimeout(() => {
         this.tickClock();
         this.scheduleClock();
-      }, 1000);
+      }, focused && moving ? 100 : 1000);
     }
   }
 
@@ -1490,7 +1513,9 @@ class App {
     }
     return backend().call("follow", { artist: a, on });
   }
-  isDownloadedKey(key: string) { return this.downloadedKeys.has(key); }
+  isDownloadedKey(key: string) { return this.downloadedKeys.has(key) || this.savedKeys.has(key); }
+  /** Songs removed again before the list of downloads arrived: it may never bring them. */
+  forgetSaved(tracks: Track[]) { for (const tr of tracks) this.savedKeys.delete(trackKey(tr)); }
   isDownloaded(tr: Track) { return this.isDownloadedKey(trackKey(tr)); }
   get canDownload() {
     return this.platform !== "web" && (!!this.account || /^(off|direct)$/i.test(this.config.server_url.trim()));
@@ -1631,6 +1656,8 @@ class App {
   setPendingScroll(top: number | null | undefined) {
     this.pendingScrollTop = top != null && Number.isFinite(top) && top > 0 ? Math.max(0, Math.round(top)) : null;
   }
+  /** The page being opened goes back to an earlier scroll position (until `consumePendingScroll`). */
+  get restoresScroll() { return this.pendingScrollTop != null; }
   consumePendingScroll(): number | null {
     const top = this.pendingScrollTop;
     this.pendingScrollTop = null;
@@ -1832,8 +1859,11 @@ class App {
     this.openList = target;
     this.trimOffscreen(prev, true);
     backend().call("list_opened", { list: target });
-    if (fetchAlbum && target.kind === "album" && target.profilePlaylistId) {
-      void this.refreshAlbum(target).catch(() => this.toast(t("collab.failed"), "info"));
+    // refreshAlbum compares with `openList`, which Svelte wraps in a proxy: the
+    // plain `target` never matches and the loaded songs would be dropped.
+    const open = this.openList;
+    if (fetchAlbum && open?.kind === "album" && open.profilePlaylistId) {
+      void this.refreshAlbum(open).catch(() => this.toast(t("collab.failed"), "info"));
     } else if (fetchAlbum && target.kind === "album" && !target.artist.startsWith("@") && (albumEmpty || !target.tracks.length || target.loading)) {
       this.fetchAlbumTracks(target);
     }
@@ -1942,7 +1972,8 @@ class App {
     this.artistState.scheduleUpcomingArtistPreload();
     if (this.view === "search" && (this.search.error || this.search.errors.length) && this.search.query.trim()) this.runSearch(this.search.query);
     for (const [k, a] of Object.entries(this.artists)) if (a.loading) delete this.artists[k];
-    if (this.view === "artist" && this.openArtist) this.openArtistPage(this.openArtist);
+    // Only the data: opening the page again would add it to the history twice.
+    if (this.view === "artist" && this.openArtist) this.artistState.fetchArtist(this.openArtist);
   }
   /** A glyph.my/p/<id> link opened in the web player (the share page sends
    *  people here): the songs open as a list to play, save or open in the
@@ -1982,12 +2013,14 @@ class App {
   // ---- home, lyrics ----
   loadHome(): Promise<void> {
     // Last Home first (no empty skeleton page on every start), fresh feeds replace it.
+    const handle = this.account?.handle ?? "";
     if (!this.home.recs.length && !this.home.trending.length) {
-      const c = homeCacheLoad();
+      const c = homeCacheLoad(handle, new Set((this.library.hidden_artists ?? []).map((a) => a.trim().toLowerCase())));
       if (c) this.home = this.withoutBreaks({ ...c, loading: true });
     }
     return backend().call<HomeFeeds>("home").then((h) => {
-      if (!h) return;
+      // Signed in or out meanwhile: this answer is the other account's.
+      if (!h || (this.account?.handle ?? "") !== handle) return;
       const empty = !h.recs.length && !h.trending.length && !h.new_releases.length && !(h.community_liked?.length) && !(h.community_played?.length) && !h.community_hot?.length;
       // A failed refresh (offline, server busy) keeps the cached feeds.
       if (empty && (this.home.recs.length || this.home.trending.length || this.home.community_liked?.length || this.home.community_played?.length || this.home.community_hot?.length)) { this.home = { ...this.home, loading: false }; return; }
@@ -1997,7 +2030,7 @@ class App {
       if (h.community_played?.length) syncTrackRatings(h.community_played);
       if (h.community_hot?.length) syncTrackRatings(h.community_hot);
       this.home = this.withoutBreaks(h);
-      if (!empty) homeCacheSave($state.snapshot(h) as HomeFeeds);
+      if (!empty) homeCacheSave($state.snapshot(h) as HomeFeeds, handle);
     }).catch(() => { this.home = { ...this.home, loading: false }; });
   }
   /** Code pasted into the search field, waiting for its settings page. */
@@ -2025,15 +2058,31 @@ class App {
   artistPhotoPair(name: string) { return this.artistState.artistPhotoPair(name); }
   artistPhoto(name: string) { return this.artistState.artistPhoto(name); }
   isVerifiedArtist(name: string) { return this.artistState.isVerifiedArtist(name); }
+  /** What `loadLyrics` put on screen: only that gives way to better lyrics, not a plugin's, a picked or an edited version. */
+  private loadedLyrics: unknown = null;
+  /** Better lyrics that came before the first ones were on screen. */
+  private betterLyrics: Lyrics | null = null;
+  /** A slow source brought better lyrics than the ones shown first. */
+  private showBetterLyrics(key: string, lyrics: Lyrics | null) {
+    if (key !== this.lyrics.key || !lyrics) return;
+    if (this.lyrics.loading) { this.betterLyrics = lyrics; return; }
+    if (this.lyrics !== this.loadedLyrics) return;
+    this.lyrics = { key, lyrics, loading: false };
+    this.loadedLyrics = this.lyrics;
+    // Not in the list of versions loaded before: read it again.
+    if (lyr.loaded && altIndex() === null) { lyr.loaded = false; void loadAlternatives(); }
+  }
   loadLyrics() {
     const cur = this.player.current;
     if (!cur) return;
     const key = trackKey(cur);
     this.lyrics = { key, lyrics: null, loading: true };
+    this.loadedLyrics = this.betterLyrics = null;
     syncKey();
     backend().call<Lyrics | null>("lyrics", { track: cur }).then(async (l) => {
       const plugins = (await backend().call<Lyrics[] | undefined>("plugin_lyrics", { key })) ?? [];
       if (this.lyrics.key !== key) return;
+      l = this.betterLyrics ?? l;
       if (!l) {
         l = plugins.find((p) => p.word_synced) ?? plugins[0] ?? null;
       } else if (!l.word_synced && l.source !== "Custom" && l.source !== "AI") {
@@ -2041,6 +2090,7 @@ class App {
         if (wordPlugin) l = wordPlugin;
       }
       this.lyrics = { key, lyrics: l ?? null, loading: false };
+      if (!l?.source?.startsWith("Plugin: ")) this.loadedLyrics = this.lyrics;
       void loadAlternatives();
     }).catch(() => {
       if (this.lyrics.key === key) {

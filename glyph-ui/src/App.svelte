@@ -51,6 +51,7 @@
   import Page from "./lib/shell/Page.svelte";
   import Overlays from "./lib/shell/Overlays.svelte";
   import Lazy from "./lib/components/Lazy.svelte";
+  import { loadLazy } from "./lib/lazy.svelte";
   import { installCampaignPlugins, loadPlugins, pl } from "./lib/settings/plugins-state.svelte";
   import { layout, playerAt, sideRight } from "./lib/layout.svelte";
   import PluginSlot from "./lib/components/PluginSlot.svelte";
@@ -263,6 +264,9 @@
     const mq = matchMedia("(max-width: 760px), (pointer: coarse) and (max-width: 1024px)");
     const sync = () => (narrow = mq.matches);
     sync();
+    // Phones: load the phone layout while the snapshot is still on its way,
+    // not after it (`app.platform` is not known yet, desktop never needs it).
+    if (narrow && (!isTauri() || /Android/i.test(navigator.userAgent))) void loadLazy(loadCompact).catch(() => {});
     mq.addEventListener("change", sync);
     watchMotion();
     // Ctrl+K: focus the titlebar search (its dropdown opens) without leaving the page.
@@ -324,7 +328,7 @@
   const looksPaused = $derived(music || (app.settingsOpen && app.settingsPage === "plugins") || !!pl.confirm);
   $effect(() => {
     const looks = app.config && !looksPaused ? activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own) : [];
-    applyLooks(looks, !!app.config?.visuals.performance_mode || activity.thermalLimited);
+    applyLooks(looks, !!app.config?.visuals.performance_mode || activity.thermalLimited, app.compact);
   });
   // A look's startup animation plays from the next start on (looks arrive
   // after it began). Saved right away, also on Settings > Plugins, so a
@@ -362,17 +366,19 @@
   });
 
   // One-time notice for returning users when the refreshed font & filled icons roll out.
+  // A fresh install only knows this look: it is marked as seen and never shows.
   $effect(() => {
     if (uiNoticeChecked || !app.ready || !app.config || mini || share) return;
     uiNoticeChecked = true;
     let seen = !!app.config.ui.ui_style_notice_seen;
     try { if (!seen && localStorage.getItem("glyph.ui_style_notice.v1")) seen = true; } catch {}
     if (seen) return;
-    const returning =
+    const returning = !app.firstRun && (
       app.library.liked.length > 0 ||
       app.library.playlists.length > 0 ||
       app.library.recent.length > 0 ||
-      app.library.saved_albums.length > 0;
+      app.library.saved_albums.length > 0
+    );
     try { localStorage.setItem("glyph.ui_style_notice.v1", "1"); } catch {}
     void app.setConfig((c) => { c.ui.ui_style_notice_seen = true; });
     if (!returning) return;
@@ -663,7 +669,7 @@
   {/if}
   {#if videoMounted}<Lazy load={loadVideoHost} onfail={() => { videoMounted = false; app.videoMode = false; }} />{/if}
   {#if app.embedUrl}
-    <iframe title="YouTube" class="glyph-embed" src={app.embedUrl} hidden={!app.embedVisible}
+    <iframe title="YouTube" class="embed-away" src={app.embedUrl} hidden={!app.embedVisible} aria-hidden="true" tabindex="-1"
       allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="no-referrer"></iframe>
   {/if}
   <Overlays />
@@ -675,6 +681,9 @@
 {#if restarting.on && !share && !mini}<Lazy load={loadRestarting} />{/if}
 
 <style>
+  /* The apps only play it, nobody sees it: full size, but left of the window. */
+  .embed-away { position: fixed; top: 0; left: -2000px; width: 356px; height: 200px; border: 0; pointer-events: none; }
+  /* The web player's own box (web-player.ts). */
   :global(.glyph-embed) {
     position: fixed;
     right: 16px;

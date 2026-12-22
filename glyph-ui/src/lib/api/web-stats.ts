@@ -529,7 +529,16 @@ export class WebStats {
       .filter((s) => key === "recent" ? s.recent >= 2 : s.plays >= 3 && s.last > 0 && s.last <= now - 30 * 86400)
       .sort((a, b) => b[key] - a[key] || b.last - a.last || a.track.title.localeCompare(b.track.title))
       .slice(0, 48).map((s) => s.track);
-    return { months: months.slice(0, 12), current: ranked("recent"), dormant: ranked("plays") };
+    // Songs played late at night (22 to 5 o'clock), newest first like the timeline.
+    const night = new Map<string, Track>();
+    for (const [at, ym, key, owner] of this.timeline) {
+      if (night.size >= 48) break;
+      if (owner !== accountId || night.has(key)) continue;
+      const hour = new Date(at * 1000).getHours();
+      const track = hour >= 22 || hour < 5 ? this.months[ym]?.tracks[key]?.track : undefined;
+      if (track) night.set(key, track);
+    }
+    return { months: months.slice(0, 12), current: ranked("recent"), dormant: ranked("plays"), night: [...night.values()] };
   }
 
   private formatLists(m: MonthStats) {

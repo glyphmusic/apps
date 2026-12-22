@@ -15,6 +15,7 @@
   import { t } from "../../i18n.svelte";
   import { rating, trackKey, type Track } from "../../api/types";
   import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
+  import { warmSong } from "../../warm-song";
   import type { PlaylistX } from "./actions";
 
   let {
@@ -94,7 +95,7 @@
       <div class="recs-list">
         {#each recTracks as tr, i (`${trackKey(tr)}:${i}`)}
           {@const unavail = !app.isDownloaded(tr) && isUnavailable(tr)}
-          <div class="rec-row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} role="row" tabindex="-1" onclick={() => app.play(recTracks, i)} onkeydown={(e) => rowEnter(e, () => app.play(recTracks, i))}>
+          <div class="rec-row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} role="row" tabindex="-1" use:warmSong={{ track: tr, off: !app.allowed(tr) || unavail || app.isCurrent(tr) }} onclick={() => app.play(recTracks, i)} onkeydown={(e) => rowEnter(e, () => app.play(recTracks, i))}>
             <Cover track={tr} size={40} radius={6} />
             <span class="rec-tx">
               <span class="rec-tl"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>

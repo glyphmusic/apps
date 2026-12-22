@@ -2,6 +2,7 @@
 
 use super::{err, Res, C};
 use crate::dto;
+use glyph_core::dedupe::ui_track_key;
 use glyph_protocol::Track;
 use serde_json::{json, Value};
 
@@ -15,10 +16,26 @@ pub fn unavailable_state(core: C<'_>) -> Vec<String> {
     core.unavailable_keys()
 }
 
+/// The lyrics to show now. Better ones from a slow source follow as a `lyrics`
+/// event marked `better`: the page keeps what a plugin gave or the user picked.
 pub async fn lyrics(core: C<'_>, track: Track) -> Res<Option<Value>> {
     let b = core.backend_or_err()?;
+    let (now, later) = b.lyrics_now(&track).await.map_err(err)?;
     let offset = core.st().library.lyrics_offset(&track);
-    Ok(b.lyrics(&track).await.map_err(err)?.map(|l| dto::lyrics(&l, offset)))
+    if let Some(later) = later {
+        let core = core.clone();
+        crate::rt::spawn(async move {
+            let Some(better) = later.await else { return };
+            let key = ui_track_key(&track);
+            // Another song by now: these are saved and show next time.
+            if core.player_dto().current.is_none_or(|t| ui_track_key(&t) != key) {
+                return;
+            }
+            let offset = core.st().library.lyrics_offset(&track);
+            core.emit("lyrics", json!({ "key": key, "lyrics": dto::lyrics(&better, offset), "loading": false, "better": true }));
+        });
+    }
+    Ok(now.map(|l| dto::lyrics(&l, offset)))
 }
 
 /// A cover already on this device (downloaded songs, local files, the cover

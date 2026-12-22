@@ -8,6 +8,12 @@ use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+/// Listening activity waits this long at most, so a song start, its counted
+/// listen and the listening time become one write.
+const ACTIVITY_HOLD: Duration = Duration::from_secs(30);
+/// Time between library events while a batch of downloads runs.
+const DOWNLOAD_EVENT_EVERY: Duration = Duration::from_secs(4);
+
 impl Core {
     pub fn emit<T: Serialize + Clone>(&self, ev: &str, payload: T) {
         match serde_json::to_value(payload) {
@@ -156,11 +162,18 @@ impl Core {
     /// playlists), which made phones wait on every page.
     pub fn emit_library(&self) {
         self.bump_library_gen();
-        if self.ui_hidden.load(Ordering::Acquire) {
-            // The page is frozen in the background: one whole event on return.
-            self.library_unsent.store(true, Ordering::Release);
-            *self.library_sent.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            return;
+        // This event has every change so far, a batched one is not needed too.
+        *self.library_emit_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if self.ui_hidden.load(Ordering::SeqCst) {
+            // The page is frozen in the background: one event on return. What
+            // it has already (`library_sent`) stays known, so that event only
+            // brings the parts that changed while it was away.
+            self.library_unsent.store(true, Ordering::SeqCst);
+            // The UI may have come back just before the flag was set: then
+            // `set_ui_hidden` did not see it and the event goes out here.
+            if self.ui_hidden.load(Ordering::SeqCst) || !self.library_unsent.swap(false, Ordering::SeqCst) {
+                return;
+            }
         }
         let mut sent = self.library_sent.lock().unwrap_or_else(|e| e.into_inner());
         let downloads = self.backend().map(|b| b.downloaded_tracks()).unwrap_or_default();
@@ -181,13 +194,13 @@ impl Core {
     /// library events wait, periodic LAN discovery pauses, and background loops
     /// slow down to preserve battery.
     pub fn set_ui_hidden(&self, hidden: bool) {
-        let prev = self.ui_hidden.swap(hidden, Ordering::AcqRel);
+        let prev = self.ui_hidden.swap(hidden, Ordering::SeqCst);
         if prev != hidden {
             crate::jam::set_ui_hidden(hidden);
             self.wake_pump();
             self.ui_notify.notify_waiters();
         }
-        if !hidden && self.library_unsent.swap(false, Ordering::AcqRel) {
+        if !hidden && self.library_unsent.swap(false, Ordering::SeqCst) {
             self.emit_library();
         }
     }
@@ -225,7 +238,22 @@ impl Core {
     /// `library.activity.json` without rewriting playlists or triggering an
     /// immediate cloud sync round (synced on the next play or periodic sync).
     pub fn activity_changed(&self) {
-        self.activity_dirty.store(true, Ordering::Relaxed);
+        let mut due = self.activity_due.lock().unwrap_or_else(|e| e.into_inner());
+        // One deadline: later changes join the write that already waits.
+        if due.is_none() {
+            *due = Some(Instant::now() + ACTIVITY_HOLD);
+        }
+    }
+
+    /// Like `library_changed_soon`, when only listening changed (recently
+    /// played, play and skip counts, statistics, taste signals, list use): it
+    /// is saved in the small activity file. Only for changes to parts that
+    /// `LibraryActivity` holds and that do not empty one of them.
+    pub fn listening_changed_soon(&self) {
+        self.bump_library_gen();
+        crate::account::library_changed(self);
+        self.activity_changed();
+        self.emit_library_within(Duration::from_millis(1000));
     }
 
     /// The UI lost library events (Android, too many waited while away):
@@ -256,9 +284,22 @@ impl Core {
         self.bump_library_gen();
         crate::account::library_changed(self);
         self.library_dirty.store(true, Ordering::Relaxed);
+        self.emit_library_within(Duration::from_millis(1000));
+    }
+
+    /// A song of a running batch was saved: every event carries the whole
+    /// list of downloads, so the UI gets one every few seconds instead of one
+    /// per song. Nothing to write and nothing to sync.
+    pub fn emit_library_soon(&self) {
+        self.emit_library_within(DOWNLOAD_EVENT_EVERY);
+    }
+
+    /// One library event `wait` from now, or earlier if one is due before.
+    fn emit_library_within(&self, wait: Duration) {
+        let due = Instant::now() + wait;
         let mut at = self.library_emit_at.lock().unwrap_or_else(|e| e.into_inner());
-        if at.is_none() {
-            *at = Some(Instant::now() + Duration::from_millis(1000));
+        if at.is_none_or(|t| due < t) {
+            *at = Some(due);
         }
     }
 

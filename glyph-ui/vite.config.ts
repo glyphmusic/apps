@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type HtmlTagDescriptor, type IndexHtmlTransformContext, type Plugin } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
@@ -138,12 +138,74 @@ self.addEventListener("fetch", (event) => {
 `;
 }
 
+type WebBundle = NonNullable<IndexHtmlTransformContext["bundle"]>;
+
+/** Adds the full transitive static import + CSS graph of `seeds` to `out`. */
+function collectGraph(bundle: WebBundle, seeds: string[], out: Set<string>) {
+  const seen = new Set<string>();
+  const queue = [...seeds];
+  while (queue.length > 0) {
+    const name = queue.shift()!;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const item = bundle[name];
+    if (!item) continue;
+    out.add(`/web/${name}`);
+    if (item.type === "chunk") {
+      const meta = (item as { viteMetadata?: { importedCss?: Set<string> } }).viteMetadata;
+      if (meta?.importedCss) {
+        for (const css of meta.importedCss) out.add(`/web/${css}`);
+      }
+      for (const imp of item.imports) {
+        if (!seen.has(imp)) queue.push(imp);
+      }
+    }
+  }
+}
+
+// When App.svelte shows the phone layout.
+const PHONE_LAYOUT = "(max-width: 760px), (pointer: coarse) and (max-width: 1024px)";
+
+/** The app starts as a chain of dynamic imports (main, boot, web backend, phone
+ *  layout). Naming those files in the page lets the browser fetch them together.
+ *  They are only fetched: main.ts still wipes the data first if a reset was asked. */
+function startupPreloads(bundle: WebBundle): HtmlTagDescriptor[] {
+  const graph = (...modules: RegExp[]) => {
+    const seeds: string[] = [];
+    for (const [fileName, item] of Object.entries(bundle)) {
+      if (item.type === "chunk" && modules.some((m) => m.test(item.facadeModuleId ?? ""))) seeds.push(fileName);
+    }
+    const out = new Set<string>();
+    collectGraph(bundle, seeds, out);
+    // The entry has its own script tag.
+    for (const item of Object.values(bundle)) if (item.type === "chunk" && item.isEntry) out.delete(`/web/${item.fileName}`);
+    return out;
+  };
+  const start = graph(/[\\/]src[\\/]boot\.ts$/, /[\\/]src[\\/]lib[\\/]api[\\/]web\.ts$/);
+  const phone = graph(/[\\/]src[\\/]lib[\\/]compact[\\/]Compact\.svelte$/);
+  // `crossorigin` as on Vite's own tags, or the browser would fetch the file again.
+  const tag = (href: string, media?: string): HtmlTagDescriptor => ({
+    tag: "link",
+    attrs: {
+      ...(href.endsWith(".css") ? { rel: "preload", as: "style" } : { rel: "modulepreload" }),
+      ...(media ? { media } : {}),
+      crossorigin: true,
+      href,
+    },
+    injectTo: "head",
+  });
+  return [
+    ...[...start].map((href) => tag(href)),
+    ...[...phone].filter((href) => !start.has(href)).map((href) => tag(href, PHONE_LAYOUT)),
+  ];
+}
+
 function webPwaPlugin(): Plugin {
   const cacheId = `glyph-web-${version}-${Date.now().toString(36)}`;
   const swSource = buildServiceWorker(cacheId);
   return {
     name: "glyph-web-pwa",
-    transformIndexHtml() {
+    transformIndexHtml(_html, ctx) {
       return [
         { tag: "link", attrs: { rel: "manifest", href: "/web/manifest.webmanifest" }, injectTo: "head" },
         { tag: "link", attrs: { rel: "apple-touch-icon", sizes: "180x180", href: "/web/apple-touch-icon.png" }, injectTo: "head" },
@@ -153,6 +215,8 @@ function webPwaPlugin(): Plugin {
         { tag: "meta", attrs: { name: "apple-mobile-web-app-title", content: "Glyph" }, injectTo: "head" },
         { tag: "meta", attrs: { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" }, injectTo: "head" },
         { tag: "meta", attrs: { name: "format-detection", content: "telephone=no" }, injectTo: "head" },
+        // Only a build has a bundle, the dev server does not.
+        ...(ctx.bundle ? startupPreloads(ctx.bundle) : []),
       ];
     },
     configureServer(server) {
@@ -182,28 +246,6 @@ function webPwaPlugin(): Plugin {
       // Traverse full transitive static import + CSS graphs so offline PWA boot
       // (entry -> boot -> web backend) and essential interactive routes never
       // miss runtime helpers, stylesheets, or shared chunks.
-      const collectGraph = (seeds: string[], out: Set<string>) => {
-        const seen = new Set<string>();
-        const queue = [...seeds];
-        while (queue.length > 0) {
-          const name = queue.shift()!;
-          if (seen.has(name)) continue;
-          seen.add(name);
-          const item = bundle[name];
-          if (!item) continue;
-          out.add(`/web/${name}`);
-          if (item.type === "chunk") {
-            const meta = (item as { viteMetadata?: { importedCss?: Set<string> } }).viteMetadata;
-            if (meta?.importedCss) {
-              for (const css of meta.importedCss) out.add(`/web/${css}`);
-            }
-            for (const imp of item.imports) {
-              if (!seen.has(imp)) queue.push(imp);
-            }
-          }
-        }
-      };
-
       const criticalSeeds: string[] = [];
       for (const [fileName, item] of Object.entries(bundle)) {
         if (item.type === "chunk" && item.isEntry) {
@@ -215,7 +257,7 @@ function webPwaPlugin(): Plugin {
         }
       }
       const criticalSet = new Set<string>();
-      collectGraph(criticalSeeds, criticalSet);
+      collectGraph(bundle, criticalSeeds, criticalSet);
 
       // Put every remaining emitted JS and CSS chunk into ESSENTIAL (cached via
       // Promise.allSettled on install) so Settings pages, menus, dialogs, Now

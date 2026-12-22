@@ -991,15 +991,18 @@ impl Downloads {
     // On failure remove only the new copy so the same song can be retried.
     fn commit_entry(&self, entry: Entry, path: PathBuf) -> Result<PathBuf> {
         let _index_io = self.index_io.lock().unwrap();
-        let mut map = self.map.lock().unwrap();
-        let mut snapshot = map.clone();
-        snapshot.insert(track_key(&entry.track), entry);
+        let key = track_key(&entry.track);
+        // Written from a copy: `contains` and `local` (asked for every song
+        // that is about to play) must not wait for the disk.
+        let mut snapshot = self.map.lock().unwrap().clone();
+        snapshot.insert(key.clone(), entry.clone());
         if let Err(e) = paths::write_json(&self.path().join(INDEX), &snapshot) {
             let _ = std::fs::remove_file(&path);
             return Err(e.context("save offline music index"));
         }
-        *map = snapshot;
-        drop(map);
+        // Only this entry: a song removed or changed meanwhile stays that way,
+        // its own `save` waits for `index_io` and writes the index again.
+        self.map.lock().unwrap().insert(key, entry);
         *self.tracks_snapshot.lock().unwrap() = None;
         Ok(path)
     }

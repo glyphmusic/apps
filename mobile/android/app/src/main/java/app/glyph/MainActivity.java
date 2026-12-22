@@ -294,6 +294,11 @@ public class MainActivity extends AppCompatActivity {
             applyTransition(true, android.R.anim.fade_in, 0);
         }
 
+        // Before nativeInit: the renderer starts and the page is fetched while
+        // Rust loads the config and the library on this thread. The page's
+        // scripts cannot call Rust too early: showing the page needs this
+        // thread, so they only run once onCreate has returned.
+        setupWebView();
         nativeInit(this, getFilesDir().getAbsolutePath(), isSheet());
 
         connectivity = getSystemService(ConnectivityManager.class);
@@ -318,7 +323,6 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        setupWebView();
         if (isSheet()) {
             showSheetPlaceholder();
         }
@@ -512,6 +516,7 @@ public class MainActivity extends AppCompatActivity {
             webTimersPaused = false;
         }
         setContentView(view);
+        attachEmbed();
         ViewCompat.requestApplyInsets(view);
         loadAppPage();
     }
@@ -968,6 +973,19 @@ public class MainActivity extends AppCompatActivity {
             return "null";
         }
         return json.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+    }
+
+    /** Payloads above this many characters are handed to the page as text for JSON.parse. */
+    private static final int JSON_TEXT_FROM = 16 * 1024;
+
+    /**
+     * A payload from Rust as a script expression. A large one (library,
+     * queue, the startup snapshot) as JSON.parse("..."): the page reads that
+     * several times faster than the same data as script source.
+     */
+    private static String toJsValue(String json) {
+        String literal = toSafeJsLiteral(json);
+        return literal.length() > JSON_TEXT_FROM ? "JSON.parse(" + JSONObject.quote(literal) + ")" : literal;
     }
 
     private WebResourceResponse interceptWebRequest(WebResourceRequest request) {
@@ -1468,7 +1486,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         if (embedView != null) {
-            ((ViewGroup) embedView.getParent()).removeView(embedView);
+            if (embedView.getParent() instanceof ViewGroup) ((ViewGroup) embedView.getParent()).removeView(embedView);
             embedView.destroy();
             embedView = null;
         }
@@ -1783,7 +1801,20 @@ public class MainActivity extends AppCompatActivity {
     // ------------------------------------------------------------ called from Rust
 
     public void gpuiCompleteInvoke(long id, boolean ok, String payloadJson) {
-        evalInvokeJs("window.__glyphResolve(" + id + "," + ok + "," + toSafeJsLiteral(payloadJson) + ");");
+        evalInvokeJs("window.__glyphResolve(" + id + "," + ok + "," + toJsValue(payloadJson) + ");");
+    }
+
+    // Only heard, never seen: the player keeps its size but sits left of the
+    // screen (GONE or 1 px would make it stop). Also called after the page got a
+    // new WebView: setContentView throws every other view out of the window.
+    private void attachEmbed() {
+        if (embedView == null || embedView.getParent() != null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        int width = (int) (356 * dp);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(width, (int) (200 * dp));
+        lp.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+        embedView.setTranslationX(-2f * width);
+        addContentView(embedView, lp);
     }
 
     // Keep third-party frames out of the WebView that owns the native bridge.
@@ -1804,13 +1835,18 @@ public class MainActivity extends AppCompatActivity {
                         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                             return request.isForMainFrame();
                         }
+                        // Both pages share one renderer. Unhandled here, Android
+                        // would close the app; the next song opens a new player.
+                        @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                            if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+                            if (view == embedView) embedView = null;
+                            view.destroy();
+                            return true;
+                        }
                     });
-                    float dp = getResources().getDisplayMetrics().density;
-                    int width = Math.min((int) (356 * dp), getResources().getDisplayMetrics().widthPixels - (int) (24 * dp));
-                    android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(width, (int) (200 * dp));
-                    lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
-                    lp.bottomMargin = (int) (144 * dp);
-                    addContentView(embedView, lp);
+                    embedView.setFocusable(false);
+                    embedView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                    attachEmbed();
                 }
                 embedView.loadUrl(url);
             }
@@ -1833,7 +1869,7 @@ public class MainActivity extends AppCompatActivity {
             GlyphWidgets.onLibrary(this, payloadJson);
         }
         evalEventJs(ev, "window.__glyphEmit(" + JSONObject.quote(ev)
-                + "," + toSafeJsLiteral(payloadJson) + ");", isLibraryPatch(payloadJson));
+                + "," + toJsValue(payloadJson) + ");", isLibraryPatch(payloadJson));
     }
 
     public boolean gpuiClearAppData() {

@@ -422,12 +422,21 @@ pub fn normalize_base_url(url: &str) -> String {
 impl ServerClient {
     /// Only for reads, including metadata POSTs. Never replay account mutations.
     async fn read_json_with_retry<T: serde::de::DeserializeOwned>(request: reqwest::RequestBuilder) -> Result<T> {
+        Self::read_json_retrying(request, false).await
+    }
+
+    /// `only_answers`: asks again only while the server answers (503 during a
+    /// restart), not when nothing can be reached.
+    async fn read_json_retrying<T: serde::de::DeserializeOwned>(request: reqwest::RequestBuilder, only_answers: bool) -> Result<T> {
         for attempt in 0..3u32 {
             let cloned = request.try_clone().context("metadata request cannot be replayed")?;
             let result: Result<T> = async { Ok(Self::check(cloned.send().await?).await?.json().await?) }.await;
             match result {
                 Ok(value) => return Ok(value),
                 Err(error) => {
+                    if only_answers && (nothing_answered(&error) || crate::connectivity::platform_online() == Some(false)) {
+                        return Err(error);
+                    }
                     let Some(wait) = retry_delay(&error, attempt) else { return Err(error) };
                     tokio::time::sleep(wait).await;
                 }
@@ -691,14 +700,28 @@ impl ServerClient {
 
     /// `GET /v1/health`.
     pub async fn health(&self) -> Result<HealthResponse> {
-        let health: HealthResponse = Self::read_json_with_retry(self.get("/v1/health").timeout(HEALTH_TIMEOUT)).await.context("invalid /v1/health response")?;
+        self.health_retrying(false).await
+    }
+
+    async fn health_retrying(&self, only_answers: bool) -> Result<HealthResponse> {
+        let request = self.get("/v1/health").timeout(HEALTH_TIMEOUT);
+        let health: HealthResponse = Self::read_json_retrying(request, only_answers).await.context("invalid /v1/health response")?;
         self.auth_required.store(health.server_auth_required, std::sync::atomic::Ordering::Relaxed);
         Ok(health)
     }
 
     /// Health + protocol-version check.
     pub async fn check_compat(&self) -> Result<Compat> {
-        let h = self.health().await?;
+        self.compat_of(self.health().await?).await
+    }
+
+    /// [`Self::check_compat`] for the app start, which waits for the answer: a
+    /// server that cannot be reached is asked once (4 s at most).
+    pub(crate) async fn check_compat_at_start(&self) -> Result<Compat> {
+        self.compat_of(self.health_retrying(true).await?).await
+    }
+
+    async fn compat_of(&self, h: HealthResponse) -> Result<Compat> {
         if h.server_auth_required { Self::check(self.get("/v1/access").timeout(HEALTH_TIMEOUT).send().await?).await?; }
         Ok(if h.protocol_version == PROTOCOL_VERSION { Compat::Compatible(h) } else { Compat::Incompatible(h) })
     }
@@ -2628,6 +2651,11 @@ fn clean_handle(h: &str) -> String {
 /// HTTP status and API code of a failed server call, if it was one.
 pub fn server_error(e: &anyhow::Error) -> Option<(u16, &str)> {
     e.downcast_ref::<ServerError>().map(|s| (s.status, s.code.as_str()))
+}
+
+/// Nothing answered: no connection, or no answer in time.
+fn nothing_answered(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_connect() || e.is_timeout())
 }
 
 fn retry_delay(error: &anyhow::Error, attempt: u32) -> Option<Duration> {

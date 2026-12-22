@@ -32,6 +32,9 @@ static STATE: OnceLock<Arc<AndroidAppState>> = OnceLock::new();
 static INIT_NDK: std::sync::Once = std::sync::Once::new();
 static URL_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LAST_JAM_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A page got its start data while the app was in the background (its renderer
+/// had died): Java hands it over on return, when that queue can be old.
+static QUEUE_LOADED_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// "Pause when other apps play" as last handed to the playback service (0 unknown, 1 off, 2 on).
 static LAST_PAUSE_FOR_OTHERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 /// Last media player buttons sent to Java (choice, shuffle, repeat, speed), 0 = none yet.
@@ -314,7 +317,8 @@ impl Host for AndroidHost {
     fn emit(&self, event: &str, payload: Value) {
         // While the UI is backgrounded (and no share sheet is visible), drop
         // transient UI-only events instead of crossing JNI into a paused
-        // WebView; `nativeResumed` pushes fresh snapshots on return.
+        // WebView; on return `nativeResumed` pushes fresh ones and the page
+        // asks `resume_state`.
         if matches!(
             event,
             "glyph://player" | "glyph://spectrum" | "glyph://queue" | "glyph://devices"
@@ -1053,6 +1057,9 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInvoke<'local>(
         })
         .catch_unwind()
         .await;
+        if cmd == "snapshot" && core.is_ui_hidden() {
+            QUEUE_LOADED_HIDDEN.store(true, std::sync::atomic::Ordering::Release);
+        }
 
         let (ok, json) = match panic_res {
             Ok(Ok(v)) => (true, serde_json::to_string(&v).unwrap_or_else(|_| "null".into())),
@@ -1099,20 +1106,29 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeResumed(
     _this: JObject,
 ) {
     if let Some(st) = STATE.get() {
-        // Off the UI thread: a waiting library is serialized here.
+        // Off the UI thread: the parts of the library that changed while
+        // away are serialized here.
         let core = st.core.clone();
         st.rt.spawn_blocking(move || {
             core.set_ui_hidden(false);
             core.emit_player();
-            core.emit_queue();
+            // The app's own page asks for the queue itself when it is visible
+            // again (`resume_state`); sending it here too made a long queue
+            // cross twice. A share sheet does not ask, and neither does a
+            // page that was still loading in the background.
+            let old_queue = QUEUE_LOADED_HIDDEN.swap(false, std::sync::atomic::Ordering::AcqRel);
+            let sheet_open = !SHEETS.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+            if old_queue || sheet_open {
+                core.emit_queue();
+            }
             core.emit("devices", glyph_app::jam::devices_json(&core));
         });
     }
 }
 
 /// The app went to the background: the page is frozen, so library events
-/// wait in Rust (one whole library on return) instead of piling up, and
-/// pending stats/position are flushed cleanly to disk.
+/// wait in Rust (one event with the changed parts on return) instead of
+/// piling up, and pending stats/position are flushed cleanly to disk.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_glyph_MainActivity_nativePaused(
     _env: EnvUnowned,

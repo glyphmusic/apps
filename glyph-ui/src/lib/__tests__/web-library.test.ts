@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebBackend } from "../api/web";
-import { load, save } from "../api/web-store";
+import { LibraryStorage, load, save } from "../api/web-store";
+import { server, type HealthResponse } from "../api/web-server";
 import type { Library } from "../api/types";
 
 vi.mock("../api/web-player", () => ({
@@ -18,6 +19,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -86,4 +88,67 @@ it("keeps a damaged library intact when the next edit would replace it", async (
   const app = new WebBackend();
   await expect(app.call("playlist_create", { name: "New" })).rejects.toThrow("GX-LIB-001");
   expect(localStorage.getItem("glyph.web.library")).toBe("{broken");
+});
+
+const healthy: HealthResponse = { server_version: "1", protocol_version: 1, providers: [] };
+
+it("sends changed sections only, and the whole library after another tab's write or a failed save", async () => {
+  // Like IndexedDB: the saved copy is read again only when another tab wrote it.
+  let saved: string | null = null, revision = 0;
+  const seen = new WeakMap<object, number>();
+  const transact = vi.spyOn(LibraryStorage.prototype, "transact").mockImplementation(async function (this: object, edit) {
+    const next = edit(seen.get(this) === revision ? null : saved);
+    if (next !== undefined) { saved = next; revision++; }
+    seen.set(this, revision);
+  });
+  vi.spyOn(server, "health").mockResolvedValue(healthy);
+  const a = new WebBackend(), b = new WebBackend();
+  // The page's copy, kept up to date the way state.svelte.ts does it.
+  let page = (await a.snapshot()).library;
+  let patch = undefined as Partial<Library> | undefined;
+  a.on("library", (l) => {
+    patch = (l as { __patch?: Partial<Library> }).__patch;
+    if (patch) Object.assign(page, patch);
+    else page = l;
+  });
+  await a.call("playlist_create", { name: "Mix" });
+  expect(patch?.playlists?.map(p => p.name)).toEqual(["Mix"]);
+  expect(patch).not.toHaveProperty("liked");
+  await a.call("like", { track: song("A"), on: true });
+  expect(patch?.liked).toEqual([song("A")]);
+  expect(patch).not.toHaveProperty("playlists");
+
+  await b.call("playlist_create", { name: "Other" });
+  await a.call("list_opened", { list: { kind: "liked" } });
+  expect(patch).toBeUndefined();
+  expect(page.playlists.map(p => p.name)).toEqual(["Other", "Mix"]);
+
+  transact.mockImplementationOnce(async (edit) => {
+    edit(null);
+    throw new DOMException("Full", "QuotaExceededError");
+  });
+  await expect(a.call("playlist_create", { name: "Lost" })).rejects.toThrow("GX-WEB-007");
+  await a.call("like", { track: song("B"), on: true });
+  expect(patch).toBeUndefined();
+  expect(page.playlists.map(p => p.name)).toEqual(["Other", "Mix"]);
+  await a.call("like", { track: song("B"), on: false });
+  expect(patch).toBeDefined();
+  expect(page).toEqual((await a.snapshot()).library);
+});
+
+it("opens without a slow health check and passes its answer on later", async () => {
+  vi.spyOn(LibraryStorage.prototype, "transact").mockImplementation(async (edit) => { edit(null); });
+  const health = vi.spyOn(server, "health").mockResolvedValueOnce(healthy);
+  expect((await new WebBackend().snapshot()).backend).toEqual({ kind: "ready", mode: "server" });
+
+  let answer!: (h: HealthResponse) => void;
+  health.mockReturnValueOnce(new Promise<HealthResponse>((resolve) => { answer = resolve; }));
+  const app = new WebBackend(), heard = vi.fn();
+  await app.listenBackend(heard);
+  const opening = app.snapshot();
+  await vi.advanceTimersByTimeAsync(300);
+  expect((await opening).backend).toEqual({ kind: "connecting" });
+  answer(healthy);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(heard).toHaveBeenCalledWith({ kind: "ready", mode: "server" });
 });

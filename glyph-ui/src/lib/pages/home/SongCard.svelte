@@ -15,6 +15,7 @@
   import { t } from "../../i18n.svelte";
   import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
   import { isElsewhere, checkLocalHere, elsewhereLabel } from "../../local-here.svelte";
+  import { warmSong } from "../../warm-song";
   let { track, onplay, from = null }: { track: Track; onplay: () => void; from?: { list: ListKey; index: number } | null } = $props();
   // A local song whose file is on another device: never plays here.
   const elsewhere = $derived(isElsewhere(track));
@@ -25,7 +26,7 @@
   function menu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track, from }); }
 </script>
 
-<div class="card" data-part="song-card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={elsewhere ? t("tip.local_elsewhere") : unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={() => !elsewhere && onplay()} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, () => !elsewhere && onplay())} role="button" tabindex="-1">
+<div class="card" data-part="song-card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={elsewhere ? t("tip.local_elsewhere") : unavailable && !blocked ? t("tip.track_unavailable") : undefined} use:warmSong={{ track, off: blocked || unavailable || app.isCurrent(track) }} onclick={() => !elsewhere && onplay()} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, () => !elsewhere && onplay())} role="button" tabindex="-1">
   <div class="art" data-part="card-art">
     <Cover {track} size={176} radius={8} />
     {#if !blocked}

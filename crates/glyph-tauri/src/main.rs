@@ -468,7 +468,8 @@ fn main() {
             }
             tauri::RunEvent::Exit => {
                 if let Some(core) = app.try_state::<Arc<Core>>() {
-                    core.save_if_dirty();
+                    // Waits for the write: the process ends right after this.
+                    core.save_all_now();
                 }
             }
             _ => {}

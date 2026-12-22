@@ -95,6 +95,7 @@ function updateFavicon(accent: number) {
 }
 
 import { setIconStyle } from "./icon-overrides.svelte";
+import { rememberStartFont } from "./start-fonts";
 
 /** Sets the CSS tokens of theme `id`, the favicon, theme-color meta, font, icon style, and the text size factor. */
 export function applyTheme(id: string, textScale = 1, font?: string, iconStyle?: string) {
@@ -105,6 +106,7 @@ export function applyTheme(id: string, textScale = 1, font?: string, iconStyle?:
   s.setProperty("--k", String(Math.min(1.3, Math.max(0.9, textScale || 1))));
   const f = font === "onest" || font === "inter" ? font : "figtree";
   document.documentElement.dataset.font = f;
+  rememberStartFont(f);
   const st = iconStyle === "outline" ? "outline" : "filled";
   document.documentElement.classList.toggle("icons-outline", st === "outline");
   setIconStyle(st);

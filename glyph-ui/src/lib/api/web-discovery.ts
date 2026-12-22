@@ -45,7 +45,7 @@ interface DiscoveryHost {
   editLibrary(edit: (library: Library) => boolean): Promise<void>;
   scheduleSync(delay: number): void;
   rememberSearch(tracks: Track[]): void;
-  emit<K extends "home" | "search" | "artist">(event: K, value: BackendEvents[K]): void;
+  emit<K extends "home" | "search" | "artist" | "album">(event: K, value: BackendEvents[K]): void;
 }
 
 const HOME_TTL = 10 * 60_000;
@@ -81,6 +81,10 @@ export class WebDiscovery {
   tasteStore = { ...emptyTasteStore(), ...(load<Partial<LocalTasteStore>>("taste") ?? {}) };
   private search: { query: string; page: number; results: SearchResults; abort: AbortController } | null = null;
   private home: { at: number; feeds: HomeFeeds } | null = null;
+  /** The Home request on its way, shared by everyone who asks meanwhile. */
+  private homeRequest: Promise<HomeFeeds> | null = null;
+  /** Bumped by `invalidateHome`; what an older request brings is not kept. */
+  private homeGen = 0;
   private artists = new Map<string, ArtistPage>();
   private artistRetryAt = new Map<string, number>();
   private artistRequests = new Map<string, Promise<ArtistPage>>();
@@ -92,7 +96,9 @@ export class WebDiscovery {
     this.artistRequests = new Map();
   }
   cachedArtist(key: string) { return this.artists.get(key); }
-  invalidateHome() { this.home = null; }
+  invalidateHome() { this.home = null; this.homeRequest = null; this.homeGen++; }
+  /** Back online: a request begun on the dead connection must not hold up the next one. */
+  dropHomeRequest() { this.homeRequest = null; }
   resetLikesSync() { this.syncedLikesKey = ""; }
 
   private currentDailyMixes(): DailyMix[] {
@@ -319,14 +325,17 @@ export class WebDiscovery {
       .map((c) => ({ name: c.name, track: c.track, fans: null }));
   }
 
-  /** Every result of one search (pages 0 and 1), without updating the search view. */
-  async searchAll(query: string, onResults?: (tracks: Track[]) => void): Promise<Track[]> {
+  /** Every result of one search (pages 0 and 1), without updating the search view.
+   *  `both`: page 1 is always asked, as soon as page 0 has its first results. */
+  async searchAll(query: string, onResults?: (tracks: Track[]) => void, both = false): Promise<Track[]> {
     if (!norm(query)) return [];
     const out: Track[] = [];
     const ctl = new AbortController();
     const enabled = this.config.providers.enabled;
-    const once = (page: number) => server.search(query, page, (e) => {
+    let next: Promise<void> | undefined;
+    const once = (page: number): Promise<void> => server.search(query, page, (e) => {
       if (e.event !== "results") return;
+      if (both && page === 0) next ??= once(1);
       const tracks = e.tracks.map((t) => filterTrackByEnabled(t, enabled)).filter((t): t is Track => t !== null);
       if (tracks.length) {
         mergeInto(out, tracks);
@@ -334,7 +343,7 @@ export class WebDiscovery {
       }
     }, ctl.signal).catch(() => {});
     await once(0);
-    if (out.length < 25) await once(1);
+    if (both || out.length < 25) await (next ?? once(1));
     return out;
   }
 
@@ -563,10 +572,23 @@ export class WebDiscovery {
     return out;
   }
 
+  /** The songs of an album. Found songs show at once, a slow source only adds its own later. */
   private async albumTracks(title: string, artist: string): Promise<Track[]> {
-    const all = await this.searchAll(`${artist} ${title}`);
     const a = norm(primaryArtist(artist)), al = norm(title);
-    return all.filter((t) => norm(t.album ?? "") === al && (norm(primaryArtist(t.artist)) === a || norm(t.artist).includes(a)));
+    const ofAlbum = (t: Track) => norm(t.album ?? "") === al && (norm(primaryArtist(t.artist)) === a || norm(t.artist).includes(a));
+    // An artist page opened before already has some of them.
+    const known = (this.artists.get(a)?.tracks ?? []).filter(ofAlbum);
+    let shown = 0;
+    const songs = (results: Track[]) => {
+      const list = mergeInto([...known], results.filter(ofAlbum));
+      if (list.length > shown) {
+        shown = list.length;
+        this.host.emit("album", { title, artist, tracks: list });
+      }
+      return list;
+    };
+    songs([]);
+    return songs(await this.searchAll(`${artist} ${title}`, songs, true));
   }
 
   private reasons = new Map<string, { reason: string; because_of: string[] }>();
@@ -597,7 +619,7 @@ export class WebDiscovery {
   }
 
   refreshSnoozes() {
-    this.home = null;
+    this.invalidateHome();
     clearThemeMixCache(this.tasteStore);
     this.saveTaste();
     return this.saveTasteLibrary();
@@ -703,6 +725,15 @@ export class WebDiscovery {
   async homeFeeds(): Promise<HomeFeeds> {
     const ttl = this.config.storage.data_saver ? 12 * 3600_000 : HOME_TTL;
     if (this.home && Date.now() - this.home.at < ttl) return this.home.feeds;
+    if (this.homeRequest) return this.homeRequest;
+    const request: Promise<HomeFeeds> = this.requestHomeFeeds(this.homeGen).finally(() => {
+      if (this.homeRequest === request) this.homeRequest = null;
+    });
+    this.homeRequest = request;
+    return request;
+  }
+
+  private async requestHomeFeeds(gen: number): Promise<HomeFeeds> {
     const cfg = this.tasteCfg();
     const seeds: Track[] = [];
     for (const r of this.library.recent) if (r.kind === "song" && seeds.length < 2 && !seeds.some((s) => s.artist === r.track.artist)) seeds.push(r.track);
@@ -732,7 +763,7 @@ export class WebDiscovery {
         const community_hot = community.hot.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
         const community_played = community.most_played.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
         const feeds: HomeFeeds = { recs, trending, community_liked, community_played, community_hot, chart_stats: community.stats, new_releases: [], mixes, loading: false };
-        if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length || community_hot.length) this.home = { at: Date.now(), feeds };
+        if (gen === this.homeGen && (trending.length || recs.length || mixes.length || community_liked.length || community_played.length || community_hot.length)) this.home = { at: Date.now(), feeds };
         this.syncFollowedToServer();
         this.syncLikesToServer();
         return feeds;
@@ -772,7 +803,7 @@ export class WebDiscovery {
     const community_hot = community.hot.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
     const community_played = community.most_played.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
     const feeds: HomeFeeds = { recs, trending, community_liked, community_played, community_hot, chart_stats: community.stats, new_releases: [], mixes, loading: false };
-    if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length || community_hot.length) this.home = { at: Date.now(), feeds };
+    if (gen === this.homeGen && (trending.length || recs.length || mixes.length || community_liked.length || community_played.length || community_hot.length)) this.home = { at: Date.now(), feeds };
     this.syncFollowedToServer();
     this.syncLikesToServer();
     return feeds;
@@ -799,7 +830,7 @@ export class WebDiscovery {
           }
           clearThemeMixCache(this.tasteStore);
           this.saveTaste();
-          this.home = null;
+          this.invalidateHome();
           void this.homeFeeds().then((f) => this.host.emit("home", f));
         }
       },
@@ -809,7 +840,7 @@ export class WebDiscovery {
         clearThemeMixCache(this.tasteStore);
         forgetSavedMixes(this.tasteStore);
         await this.refreshTasteOnline();
-        this.home = null;
+        this.invalidateHome();
         void this.homeFeeds().then((f) => this.host.emit("home", f));
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
       },
@@ -835,7 +866,7 @@ export class WebDiscovery {
         clearThemeMixCache(this.tasteStore);
         forgetSavedMixes(this.tasteStore);
         this.saveTaste();
-        this.home = null;
+        this.invalidateHome();
         void this.refreshTasteOnline().then(() => this.homeFeeds()).then((f) => this.host.emit("home", f));
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
       },
@@ -856,7 +887,7 @@ export class WebDiscovery {
         clearThemeMixCache(this.tasteStore);
         this.saveTaste();
         await this.saveTasteLibrary();
-        this.home = null;
+        this.invalidateHome();
         void this.homeFeeds().then((f) => this.host.emit("home", f));
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
       },
@@ -868,7 +899,7 @@ export class WebDiscovery {
           clearThemeMixCache(this.tasteStore);
           forgetSavedMixes(this.tasteStore);
           this.saveTaste();
-          this.home = null;
+          this.invalidateHome();
           void this.homeFeeds().then((f) => this.host.emit("home", f));
         }
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
@@ -881,7 +912,7 @@ export class WebDiscovery {
           clearThemeMixCache(this.tasteStore);
           forgetSavedMixes(this.tasteStore);
           this.saveTaste();
-          this.home = null;
+          this.invalidateHome();
           void this.homeFeeds().then((f) => this.host.emit("home", f));
         }
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
@@ -894,7 +925,7 @@ export class WebDiscovery {
         forgetSavedMixes(this.tasteStore, true);
         this.saveTaste();
         await this.saveTasteLibrary();
-        this.home = null;
+        this.invalidateHome();
         void this.homeFeeds().then((f) => this.host.emit("home", f));
         return { imported: n, profile: computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true) };
       },
@@ -903,7 +934,7 @@ export class WebDiscovery {
         this.tasteStore = emptyTasteStore();
         this.saveTaste();
         await this.saveTasteLibrary();
-        this.home = null;
+        this.invalidateHome();
         void this.homeFeeds().then((f) => this.host.emit("home", f));
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
       },

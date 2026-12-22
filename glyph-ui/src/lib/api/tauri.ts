@@ -48,6 +48,13 @@ export function coverRetryDelay(tries: number, busyMs = 0, spread = Math.random(
   return Math.max(backoff, busyMs) + Math.round(spread * COVER_RETRY_SPREAD_MS);
 }
 
+/** The desktop app sends large events as JSON text (`{ __json }`, glyph-tauri
+ *  host.rs), which is read much faster here than the same data as script. */
+function eventPayload<T>(p: unknown): T {
+  const text = (p as { __json?: unknown } | null | undefined)?.__json;
+  return (typeof text === "string" ? JSON.parse(text) : p) as T;
+}
+
 export class TauriBackend implements Backend {
   readonly kind = "tauri" as const;
   private coverGeneration = 0;
@@ -69,7 +76,7 @@ export class TauriBackend implements Backend {
   private coverHighActive = 0;
 
   listenBackend(cb: (state: BackendEvents["backend"]) => void) {
-    return listen<BackendEvents["backend"]>("glyph://backend", (e) => cb(e.payload));
+    return listen<unknown>("glyph://backend", (e) => cb(eventPayload<BackendEvents["backend"]>(e.payload)));
   }
 
   snapshot(): Promise<Snapshot> {
@@ -96,7 +103,7 @@ export class TauriBackend implements Backend {
   on<K extends keyof BackendEvents>(ev: K, cb: (payload: BackendEvents[K]) => void): () => void {
     let off: (() => void) | null = null;
     let dead = false;
-    listen<BackendEvents[K]>(`glyph://${ev}`, (e) => cb(e.payload)).then((u) => (dead ? u() : (off = u)));
+    listen<unknown>(`glyph://${ev}`, (e) => cb(eventPayload<BackendEvents[K]>(e.payload))).then((u) => (dead ? u() : (off = u)));
     return () => { dead = true; off?.(); };
   }
 

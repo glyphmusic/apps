@@ -601,7 +601,14 @@
   const art = $derived(low
     ? Math.max(120, Math.min(Math.round(vw * 0.42), availH - basePadTop - 28))
     : Math.max(96, Math.min(vw - SIDE * 2, availH - baseOverhead)));
-  const bleedHeroH = $derived(Math.max(260, Math.min(Math.round(availH * 0.56), Math.round(vw * 1.35), availH - baseOverhead + 38)));
+  // The cover takes the free height, so the controls sit low with even gaps.
+  // Always keep room for the lyric line and card: the cover must not change
+  // its size when the lyrics arrive.
+  const bleedOverhead = $derived(
+    baseTitleGapNoLine + 52 + (showLyricLine ? baseLineMt + 22 + titleGapWithLine - baseTitleGapNoLine : 0)
+      + baseSeekMt + 34 + baseTrMt + playBtn + baseToolsMt + 40 + Math.round(lerp(24, 12, c)) + peek
+  );
+  const bleedHeroH = $derived(Math.max(260, Math.min(Math.round(vw * 1.35), availH - bleedOverhead + 38)));
   // Leave more of the artist banner visible when it follows the controls.
   const actualLineDelta = $derived(lineShown ? 0 : lineReserve);
   const extraH = $derived(
@@ -611,7 +618,7 @@
         ? Math.max(0, availH - baseOverhead - (bleedHeroH - 38) + actualLineDelta)
         : Math.max(0, availH - baseOverhead - art + actualLineDelta)
   );
-  const breatheH = $derived(Math.min(extraH, hasLyrics ? 96 : 48));
+  const breatheH = $derived(Math.min(extraH, fullBleed ? 40 : hasLyrics ? 96 : 48));
   const extraPadTop = $derived(fullBleed ? 0 : Math.round(breatheH * 0.22));
   const extraCoverGap = $derived(Math.round(breatheH * (fullBleed ? 0.22 : 0.20)));
   const extraSeek = $derived(Math.round(breatheH * 0.18));
@@ -1234,8 +1241,8 @@
      that frame at both ends, including during the opening and track swipes. */
   .art-fade {
     position: absolute; inset: 0; overflow: hidden;
-    --art-mask: linear-gradient(rgba(0,0,0,.08), rgba(0,0,0,.16) 15%, rgba(0,0,0,.86) 25%,
-      #000 32%, #000 63%, rgba(0,0,0,.88) 71%, rgba(0,0,0,.12) 91%, transparent 99%);
+    --art-mask: linear-gradient(rgba(0,0,0,.08), rgba(0,0,0,.16) 13%, rgba(0,0,0,.86) 22%,
+      #000 28%, #000 70%, rgba(0,0,0,.88) 77%, rgba(0,0,0,.12) 94%, transparent 99%);
     -webkit-mask: var(--art-mask) no-repeat;
     mask: var(--art-mask) no-repeat;
   }

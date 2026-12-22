@@ -9,7 +9,10 @@ import { privateFinished } from "./overlays/private.svelte";
 
 /** Home and the other feeds come from the account now: load them again. */
 function reloadFeeds() {
-  app.home = { ...app.home, recs: [], trending: [], new_releases: [], loading: true };
+  app.home = {
+    recs: [], trending: [], new_releases: [], mixes: [], chart_stats: null,
+    community_liked: [], community_played: [], community_hot: [], loading: true,
+  };
   app.loadHome();
 }
 

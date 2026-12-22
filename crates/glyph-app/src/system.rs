@@ -794,6 +794,6 @@ pub async fn update_install(core: C<'_>) -> Res {
 }
 
 pub fn update_restart(core: C) {
-    core.save_if_dirty();
+    core.save_all_now();
     core.host.restart();
 }

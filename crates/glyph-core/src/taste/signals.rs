@@ -268,6 +268,8 @@ pub struct TasteActivity {
     pub session_events: Vec<SessionEvent>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub session_pairs: Vec<(String, String, u64)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub misfits: Vec<super::misfits::StoredMisfit>,
 }
 
 impl TasteActivity {
@@ -277,6 +279,7 @@ impl TasteActivity {
             && self.version_signals.is_empty()
             && self.session_events.is_empty()
             && self.session_pairs.is_empty()
+            && self.misfits.is_empty()
     }
 }
 
@@ -388,6 +391,7 @@ impl TasteData {
             && self.collab_cache.is_none()
             && self.session_events.is_empty()
             && self.session_pairs.is_empty()
+            && self.misfits.is_empty()
     }
 
     pub fn activity_snapshot(&self) -> TasteActivity {
@@ -397,6 +401,7 @@ impl TasteData {
             version_signals: self.version_signals.clone(),
             session_events: self.session_events.clone(),
             session_pairs: self.session_pairs.clone(),
+            misfits: self.misfits.clone(),
         }
     }
 
@@ -415,6 +420,9 @@ impl TasteData {
         }
         if !act.session_pairs.is_empty() {
             self.session_pairs = act.session_pairs;
+        }
+        if !act.misfits.is_empty() {
+            self.misfits = act.misfits;
         }
     }
 

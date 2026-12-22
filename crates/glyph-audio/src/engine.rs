@@ -588,15 +588,17 @@ impl Engine {
     }
 
     fn start_native(&mut self, track: Track, url: String, mime: Option<String>, is_preview: bool, start: Duration) {
+        let id = self.alloc_id();
+        skip_long_cache(&track, &url);
+        // The stream loads while the output opens (the first song after the
+        // start). `Opened` waits in this thread's queue until the output is up.
+        let ctl = CancelOnDrop::new(native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone(), start, youtube_duration(&track, is_preview)));
         if !self.ensure_device() {
             return;
         }
-        let id = self.alloc_id();
         self.set_track_state(&track, BackendKind::Native, is_preview, None);
-        skip_long_cache(&track, &url);
         self.shared.state.lock().unwrap().position = start;
-        let ctl = native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone(), start, youtube_duration(&track, is_preview));
-        self.pending_cur = Some(Pending { id, track, is_preview, url, mime, ctl: CancelOnDrop::new(ctl) });
+        self.pending_cur = Some(Pending { id, track, is_preview, url, mime, ctl });
         self.want_loudness();
         self.set_status(Status::Loading);
     }

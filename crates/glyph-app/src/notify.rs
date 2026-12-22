@@ -346,6 +346,11 @@ pub async fn check_activity(core: Option<&Core>) -> Vec<Notice> {
     if !cfg.notifications.activity {
         return Vec::new();
     }
+    // Nobody signed in: known from two small files, without starting a
+    // backend (caches, a server request) every 15 minutes.
+    if core.is_none() && glyph_core::account::library_path().is_none() {
+        return Vec::new();
+    }
     let b = match core {
         Some(c) => c.backend(),
         None => Backend::new(cfg.clone()).await.ok().map(Arc::new),

@@ -12,6 +12,8 @@ export interface Insights {
   current: Track[];
   dormant: Track[];
   tags: Record<string, string[]>;
+  /** Songs played between 22 and 5 o'clock local time, newest first. Missing from an older backend. */
+  night?: Track[];
 }
 
 export interface Play {
@@ -24,11 +26,19 @@ export function useInsights<T extends boolean>(timeline: T) {
   let data = $state.raw<Result | null>(null);
   // Saving any setting replaces the config object. Only the stats switch affects this query.
   const statsEnabled = $derived(app.config.stats.enabled);
+  const account = $derived(app.account?.handle);
   const recent = $derived(app.library.recent.find((r) => r.kind === "song")?.track.id);
+  // Another account or switched off statistics: nothing from before may stay.
   $effect(() => {
-    void app.account?.handle;
-    void recent;
+    void account;
+    void statsEnabled;
     data = null;
+  });
+  // A new song only refreshes the answer. The old one stays until then, so
+  // the pages do not take their cards down and build them again.
+  $effect(() => {
+    void account;
+    void recent;
     if (!statsEnabled) return;
     let active = true;
     backend().call<Result>("stats_insights", { timeline }).then((result) => {

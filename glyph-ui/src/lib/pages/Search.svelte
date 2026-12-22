@@ -122,7 +122,7 @@
       } finally {
         if (alive) deezerBusy = false;
       }
-    }, 350);
+    }, 200);
     return () => { alive = false; clearTimeout(timer); };
   });
   type ListHit = PlaylistHit | Playlist | DeezerPlaylist;

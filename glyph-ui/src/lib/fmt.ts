@@ -19,8 +19,20 @@ export function fmtTotal(ms: number): string {
 /** Plain sans-serif list metadata without brackets (e.g. `8 Songs · 39:18`). */
 /** A day in the app's language, e.g. "12 Mar 2026" / "12. März 2026". */
 export function fmtDay(ms: number, lang?: string): string {
-  try { return new Date(ms).toLocaleDateString(lang, { day: "numeric", month: "short", year: "numeric" }); }
-  catch { return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); }
+  const day = new Date(ms);
+  // `format` throws on a broken date.
+  return Number.isNaN(day.getTime()) ? "" : dayFormat(lang).format(day);
+}
+/** Building a formatter is the slow part, and lists ask for a date per row. */
+const dayFormats = new Map<string | undefined, Intl.DateTimeFormat>();
+function dayFormat(lang?: string): Intl.DateTimeFormat {
+  let f = dayFormats.get(lang);
+  if (!f) {
+    const parts = { day: "numeric", month: "short", year: "numeric" } as const;
+    try { f = new Intl.DateTimeFormat(lang, parts); } catch { f = new Intl.DateTimeFormat(undefined, parts); }
+    dayFormats.set(lang, f);
+  }
+  return f;
 }
 
 export function listMeta(n: number, totalMs: number, singular: string, many: string): string {

@@ -73,7 +73,7 @@
   import { rating, trackKey, type ListKey, type Track } from "../api/types";
   import { menuPoint, rowEnter, tip } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { backend } from "../api/backend";
+  import { warmSong } from "../warm-song";
   import { net, netDown, checkOffline } from "../net.svelte";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
   import { isElsewhere, checkLocalHere, elsewhereLabel } from "../local-here.svelte";
@@ -120,14 +120,6 @@
     const status = p == null ? t("tip.dl_song_prepare") : p >= 0.995 ? t("tip.dl_song_finish") : tf("tip.dl_song_busy", { pct: Math.round(p * 100) });
     return `${status} · ${t("ctx.cancel_download")}`;
   });
-  // ui/ytdlp.rs prefetch_on_hover: after a short rest on a row the song is looked up, so a click plays at once.
-  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
-  function hoverIn() {
-    if (lifted || blocked || unavailable || playing || netDown() || app.platform === "android" || app.platform === "ios") return;
-    clearTimeout(hoverTimer);
-    hoverTimer = setTimeout(() => { void backend().call("prefetch_hover", { track: tr }); }, 250);
-  }
-  function hoverOut() { clearTimeout(hoverTimer); }
   $effect(() => {
     if (lifted || !album || tr.album?.trim() || netDown()) return;
     const ac = new AbortController();
@@ -150,7 +142,7 @@
 </script>
 
 <div data-part="song-row" data-current={playing} data-selected={picking ? picked : selected} class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} class:deco-row={!!deco?.html?.row} class:lifted class:located class:off={(dimmed || deco?.dim) && !picking} style:--deco-tint={deco?.tint} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={elsewhere ? t("tip.local_elsewhere") : unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
-  onpointerenter={hoverIn} onpointerleave={hoverOut}
+  use:warmSong={{ track: tr, off: lifted || picking || dimmed || playing }}
   onpointerdown={(e) => draggable && !picking && e.button === 0 && ondragstart?.(e)} onkeydown={(e) => rowEnter(e, play)} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}>
   <span data-part="song-index" class="num">
     {#if lifted}

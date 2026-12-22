@@ -184,15 +184,16 @@ pub struct Core {
     transfer: OnceLock<Arc<crate::transfer::Transfer>>,
     plugins: OnceLock<Arc<crate::plugins::PluginState>>,
     library_dirty: AtomicBool,
-    /// Incremental activity/stats time changed: persisted via lightweight
-    /// `library.activity.json` without rewriting playlists or triggering an
-    /// immediate cloud sync round.
-    activity_dirty: AtomicBool,
+    /// Listening activity changed (`None`: nothing to write): persisted via
+    /// lightweight `library.activity.json` without rewriting playlists, at
+    /// this time at the latest (`save_due`).
+    activity_due: Mutex<Option<Instant>>,
     /// Bumped whenever the library changes so watchers (auto-downloads) wake
     /// on demand instead of polling every 2 seconds.
     library_gen: AtomicU64,
     library_notify: tokio::sync::Notify,
-    /// A batched library event is due at this time (`library_changed_soon`).
+    /// A batched library event is due at this time (`library_changed_soon`,
+    /// `emit_library_soon`).
     library_emit_at: Mutex<Option<Instant>>,
     /// Hash of each part of the library the UI was last sent (`None`: it
     /// has nothing yet, the next event is whole). Held while sending, so
@@ -318,7 +319,7 @@ impl Core {
             transfer: OnceLock::new(),
             plugins: OnceLock::new(),
             library_dirty: AtomicBool::new(compacted_on_load),
-            activity_dirty: AtomicBool::new(false),
+            activity_due: Mutex::new(None),
             library_gen: AtomicU64::new(1),
             library_notify: tokio::sync::Notify::new(),
             library_emit_at: Mutex::new(None),

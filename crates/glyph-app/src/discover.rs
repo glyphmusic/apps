@@ -250,6 +250,8 @@ async fn focus_on_song(core: &Arc<Core>, b: &glyph_core::Backend, seed: &Track, 
         if let Ok(Ok(items)) = tokio::time::timeout(Duration::from_secs(6), b.taste_tags(missing, use_server)).await {
             if !items.is_empty() {
                 core.st().library.taste.merge_artist_tags(&items, glyph_core::paths::now_unix());
+                // Tags are not in the small activity file a song start writes.
+                core.library_changed_soon();
             }
         }
     }
@@ -1397,7 +1399,9 @@ pub fn stats_insights(core: C, timeline: bool) -> Value {
             let genres = glyph_protocol::taste::artist_genres(k, &t.genres, &t.tags);
             (!genres.is_empty()).then_some((k, genres))
         }).collect();
-    json!({ "months": months, "current": ranked(current), "dormant": ranked(dormant), "tags": tags })
+    // Home shows songs played at night; the whole timeline is only for its own page.
+    let night = stats.night_tracks(48);
+    json!({ "months": months, "current": ranked(current), "dormant": ranked(dormant), "night": night, "tags": tags })
 }
 
 /// The people most time was spent with in Jams.
@@ -1506,7 +1510,7 @@ pub fn reset_stats_pending(core: &Arc<Core>) {
 pub fn set_playing_from(core: C, list: Option<ListKey>) {
     if let Some(l) = &list {
         core.st().library.record_list_use(&l, 0.5, glyph_core::paths::now_unix());
-        core.library_changed();
+        core.listening_changed_soon();
     }
     core.st().playing_from = list.clone();
     if let Some(d) = core.discover() {
@@ -1536,7 +1540,7 @@ pub fn on_skip(core: &Arc<Core>, track: Option<&Track>) {
     if st.config.stats.enabled {
         st.library.stats.add_skip(track, When::now());
         drop(st);
-        core.library_changed();
+        core.listening_changed_soon();
     }
 }
 
@@ -1828,7 +1832,7 @@ pub fn on_song_ended(core: &Arc<Core>) {
                 }
                 st.outcome_recorded = true;
                 drop(st);
-                core.library_changed_soon();
+                core.listening_changed_soon();
             }
         }
     }
@@ -1947,7 +1951,7 @@ fn tick_stats(core: &Arc<Core>, d: &Discover, ps: Option<&glyph_audio::PlayerSta
             }
         }
         core.playback_pos_changed();
-        core.library_changed();
+        core.listening_changed_soon();
     }
 }
 

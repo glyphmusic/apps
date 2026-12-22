@@ -808,6 +808,24 @@ pub(crate) async fn renew_media_access(client: &ServerClient, access_refused: bo
     }
 }
 
+/// Renews the session shortly before it runs out, so a song started later
+/// does not wait for it. The old token stays in use meanwhile.
+pub(crate) async fn renew_media_access_early(client: &ServerClient) {
+    const EARLY: Duration = Duration::from_secs(5 * 60);
+    if !crate::server_access::secure_base(client.base_url()) { return; }
+    let ending = {
+        let g = session().lock().unwrap();
+        let Some(live) = g.as_ref().filter(|l| l.stored.server == client.base_url()) else { return };
+        match &live.access {
+            Some((_, exp)) if *exp > Instant::now() + EARLY => return,
+            access => access.as_ref().map(|(token, _)| token.clone()),
+        }
+    };
+    if let Err(e) = access_token(client, ending.as_deref()).await {
+        tracing::debug!("early session renewal failed: {e:#}");
+    }
+}
+
 /// An HTTP 401 from account authentication (as opposed to a private server's
 /// `server_auth_required` access-token gate).
 fn is_account_unauthorized(e: &anyhow::Error) -> bool {
@@ -1486,13 +1504,12 @@ impl Backend {
     }
 
     /// Count of local library and settings changes waiting to be pushed.
-    pub fn sync_pending(&self, snap: &Snapshot, settings: &[(Key, serde_json::Value)]) -> usize {
+    pub fn sync_pending(&self, mut snap: Snapshot, settings: &[(Key, serde_json::Value)]) -> usize {
         let Some(acc) = self.account() else { return 0 };
         let mut st = {
             let mut g = sync_state().lock().unwrap();
             g.get_or_insert_with(|| SyncState::load(&acc.account.id)).clone()
         };
-        let mut snap = snap.clone();
         if !settings.iter().any(|(k, _)| *k == settings_sync::secret_key()) {
             st.forget(&settings_sync::secret_key());
         }

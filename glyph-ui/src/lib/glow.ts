@@ -38,6 +38,9 @@ const CHARS_BLUR_FROM = 4, CHARS_BLUR_TO = 8;
 /** Background blur (px) from which the field is sampled every 16 px:
  *  the blur hides the finer grid, and there is 4x less to compute. */
 const COARSE_BLUR = 12, COARSE_PITCH = 16;
+/** The slow drift on phones. It runs as long as the app is open, so more
+ *  frames only cost heat and battery (#111). */
+const PHONE_FPS = 8;
 
 // Once no characters remain, blur the small field once per glow frame.
 // Both renderers must support it so a GPU fallback keeps the same look.
@@ -262,17 +265,43 @@ function verifyGpu(f: FieldGpu, cf: CellFrame, H: number, pitch: number): string
 
 const PROBE_W = 256, PROBE_H = 160;
 let probeCache: GpuProbe | null = null;
+/** `probeCache` comes from an earlier start, this run has not checked itself. */
+let probeStored = false;
 let pickCache: VisualsPick | null = null;
 
-/** Whether (and how well) this device draws the background on the graphics card. Checked once per run. */
+// A passed check counts until Glyph or the browser engine changes: it takes
+// two contexts and compiles every shader, on each start before the first
+// picture. A failed one is never kept, the next start tries again.
+const PROBE_KEY = "glyph.gpu-probe.v1";
+const probeId = () => `${import.meta.env.VITE_GLYPH_VERSION ?? ""}|${navigator.userAgent}`;
+
+function loadProbe(): GpuProbe | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(PROBE_KEY) ?? "null");
+    if (p?.id !== probeId()) return null;
+    return { ok: true, broken: false, software: !!p.software, renderer: String(p.renderer ?? ""), reason: "" };
+  } catch { return null; }
+}
+function storeProbe(p: GpuProbe | null) {
+  try {
+    if (p?.ok) localStorage.setItem(PROBE_KEY, JSON.stringify({ id: probeId(), software: p.software, renderer: p.renderer }));
+    else localStorage.removeItem(PROBE_KEY);
+  } catch { /* Storage disabled: checked on every start. */ }
+}
+
+/** Whether (and how well) this device draws the background on the graphics card. Checked once per version. */
 export function gpuProbe(): GpuProbe {
   if (probeCache) return probeCache;
   if (typeof document === "undefined") return { ok: false, broken: false, software: false, renderer: "", reason: "no window" };
+  probeCache = loadProbe();
+  probeStored = !!probeCache;
+  if (probeCache) return probeCache;
   probeCache = FieldGpu.probe(FONT, PROBE_W, PROBE_H, (f) => {
     const { cf, gf } = testFrames(PROBE_W, PROBE_H);
     f.draw(gf);
     return verifyGpu(f, cf, PROBE_H, PITCH);
   });
+  storeProbe(probeCache);
   return probeCache;
 }
 
@@ -280,11 +309,14 @@ export function gpuProbe(): GpuProbe {
 export function gpuRecheck(): GpuProbe {
   probeCache = null;
   pickCache = null;
+  storeProbe(null);
   return gpuProbe();
 }
 
 /** The real background failed on the graphics card: remember it for this run. */
 function markGpuBroken(reason: string) {
+  storeProbe(null);
+  probeStored = false;
   probeCache = { ok: false, broken: true, software: probeCache?.software ?? false, renderer: probeCache?.renderer ?? "", reason };
   pickCache = null;
 }
@@ -683,12 +715,19 @@ export class Glow {
     if (mode === "gpu") {
       // A graphics card that failed the check is not used at all (also not
       // for the characters alone): `failReason` tells the app.
-      const p = gpuProbe();
-      if (p.broken) this.failReason = p.reason;
-      else {
-        if (p.ok) this.fgpu = FieldGpu.create(asciiEl, FONT, this.onGpuChange);
-        if (!this.fgpu) this.agl = AsciiGl.create(asciiEl, FONT);
+      let p = gpuProbe();
+      if (p.ok) this.fgpu = FieldGpu.create(asciiEl, FONT, this.onGpuChange);
+      if (p.ok && !this.fgpu && probeStored) {
+        // Passed at an earlier start, but not today: check for real. If only
+        // the setup failed, this canvas already belongs to WebGL 2 and cannot
+        // draw anything else: `failReason` makes the app bring new ones.
+        const taken = !!asciiEl.getContext("webgl2");
+        p = gpuRecheck();
+        if (taken) this.failReason = p.reason || "the graphics card could not be set up";
+        else if (p.ok) this.fgpu = FieldGpu.create(asciiEl, FONT, this.onGpuChange);
       }
+      if (p.broken) this.failReason = p.reason;
+      else if (!this.fgpu && !this.failReason) this.agl = AsciiGl.create(asciiEl, FONT);
     }
     if (!this.fgpu && !this.agl) this.actx = asciiEl.getContext("2d");
     if (!this.gctx) return;
@@ -822,7 +861,8 @@ export class Glow {
   private loop() {
     this.stopFrames?.();
     if (!this.gctx || this.isPaused() || this.opts.solid || document.hidden) return;
-    this.stopFrames = animateFrames(() => this.draw(), () => this.opts.perf);
+    this.stopFrames = animateFrames(() => this.draw(), () => this.opts.perf,
+      () => this.opts.compact ? (this.opts.perf ? PHONE_FPS / 2 : PHONE_FPS) : undefined);
   }
 
   /** Pause the loop while an opaque overlay (like the startup splash) covers the canvas. */

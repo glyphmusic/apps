@@ -37,3 +37,25 @@ it("paces Full effects at 60 fps and Performance mode at 24 fps across refresh r
     vi.unstubAllGlobals();
   }
 });
+
+it("sleeps between frames at a phone's resting rate instead of asking for every refresh (#111)", () => {
+  vi.useFakeTimers();
+  let asked = 0;
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { asked++; return setTimeout(() => cb(performance.now()), 8); });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+  try {
+    let paints = 0;
+    const stop = animateFrames(() => paints++, undefined, () => 8);
+    vi.advanceTimersByTime(3000);
+    expect(paints).toBeGreaterThanOrEqual(20);
+    expect(paints).toBeLessThanOrEqual(24);
+    expect(asked - paints).toBeLessThanOrEqual(1);
+    stop();
+    const before = paints;
+    vi.advanceTimersByTime(1000);
+    expect(paints).toBe(before);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

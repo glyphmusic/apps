@@ -13,6 +13,8 @@ impl Inner {
             .timeout(std::time::Duration::from_secs(30))
             .build()?;
         let providers = Arc::new(Providers::build(&config, &http));
+        // A new backend, not a changed config of a running one.
+        let start = old_cooldowns.is_none();
         let cooldowns = old_cooldowns.unwrap_or_else(|| Arc::new(Cooldowns::new()));
         let limit = match config.storage.cache_limit_mb {
             0 => u64::MAX,
@@ -49,7 +51,16 @@ impl Inner {
             let key_url = url.clone();
             let token = tokio::task::spawn_blocking(move || server_access::load(&key_url)).await.ok().flatten();
             let client = ServerClient::new(&url, http.clone(), server_client::install_id()).with_bearer(token)?;
-            let compat = client.check_compat().await;
+            // Saved songs, covers and Home wait for the start: it asks a server
+            // it cannot reach once, and not at all without a network. The
+            // app's reconnect monitor asks again after 5 s.
+            let compat = if !start {
+                client.check_compat().await
+            } else if crate::connectivity::platform_online() == Some(false) {
+                Err(anyhow!("this device is offline"))
+            } else {
+                client.check_compat_at_start().await
+            };
             Ok::<_, anyhow::Error>((Some(client), Some(compat)))
         };
 
@@ -80,7 +91,23 @@ impl Inner {
                 }
                 Err(e) => {
                     tracing::warn!("server {url} unreachable: {e}");
-                    crate::outage::note(&url, &e).await;
+                    // Not awaited: telling a server outage from missing
+                    // internet takes up to 4 s more.
+                    if let Some(client) = inner.server.clone().filter(|_| crate::outage::is_official(&url)) {
+                        tokio::spawn(async move {
+                            let mut e = e;
+                            // The start asked only once: one lost request is
+                            // no outage yet.
+                            if start && server_client::server_error(&e).is_none() {
+                                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                                match client.check_compat_at_start().await {
+                                    Ok(_) => return,
+                                    Err(again) => e = again,
+                                }
+                            }
+                            crate::outage::note(client.base_url(), &e).await;
+                        });
+                    }
                     inner.server_providers = Some(vec![]);
                     inner.mode = BackendMode::Server { url, server_version: "offline".into() };
                 }
@@ -116,7 +143,7 @@ impl Inner {
         self.server.as_ref().is_some_and(|s| account::signed_in(s.base_url()))
     }
 
-    async fn media_session(&self) -> bool {
+    pub(super) async fn media_session(&self) -> bool {
         if let Some(server) = self.live_server().filter(|_| self.signed_in()) {
             account::renew_media_access(server, false).await;
         }
@@ -226,6 +253,100 @@ impl Inner {
         Some(out)
     }
 
+    /// `/v1/resolve` for a song that should come from YouTube. The server
+    /// answers at once when it knows the song; when it has to search, a search
+    /// from here is faster and its sure match travels along as the song's
+    /// YouTube id. Both start together, so a known song never waits for a
+    /// search it does not need. The track comes back with that id when the
+    /// answer is based on it.
+    async fn resolve_with_youtube_hint(
+        &self,
+        server: &ServerClient,
+        t: &Track,
+        priority: &[ProviderId],
+        queue_check: bool,
+    ) -> (Option<Track>, Result<glyph_protocol::ResolveResponse>) {
+        use futures::FutureExt;
+        let youtube_only = self.config.providers.youtube_only;
+        let search = self.youtube_id_hint(t);
+        tokio::pin!(search);
+        // Nothing to search (the id is known), or a queue check: nobody waits
+        // for those and many run at once, so each stays a single request.
+        let known = if queue_check { Some(search.as_mut().await) } else { search.as_mut().now_or_never() };
+        if let Some(hinted) = known {
+            let answer = server.resolve_with_options(hinted.as_ref().unwrap_or(t), priority, youtube_only, queue_check).await;
+            return (hinted, answer);
+        }
+        // A task of its own: it finishes even when the search here wins. The
+        // server shares only matches it found itself, so this is what makes
+        // the song start at once for the next play on any device.
+        let mut plain = {
+            let (server, t, priority) = (server.clone(), t.clone(), priority.to_vec());
+            tokio::spawn(async move { server.resolve_with_options(&t, &priority, youtube_only, false).await })
+        };
+        let flat = |r: std::result::Result<Result<glyph_protocol::ResolveResponse>, tokio::task::JoinError>| r.unwrap_or_else(|e| Err(e.into()));
+        let from_youtube = |r: &glyph_protocol::ResolveResponse| {
+            matches!(&r.source, Some(s) if s.provider() == ProviderId::YouTube && !matches!(s, PlaybackSource::Preview { .. }))
+        };
+        let (hinted, first) = tokio::select! {
+            answer = &mut plain => {
+                let answer = flat(answer);
+                if answer.as_ref().map_or(true, from_youtube) {
+                    return (None, answer);
+                }
+                // Another source or none: a sure video from here still wins.
+                (search.await, Some(answer))
+            }
+            hinted = &mut search => (hinted, None),
+        };
+        let Some(hinted) = hinted else {
+            let answer = match first {
+                Some(answer) => answer,
+                None => flat(plain.await),
+            };
+            return (None, answer);
+        };
+        let quick = server.resolve_with_options(&hinted, priority, youtube_only, false);
+        if let Some(first) = first {
+            let answer = quick.await.or(first);
+            return (Some(hinted), answer);
+        }
+        let mut searching = true;
+        let (won, answer) = {
+            tokio::pin!(quick);
+            tokio::select! {
+                answer = &mut quick => match answer {
+                    Ok(answer) => (true, Ok(answer)),
+                    Err(e) => {
+                        searching = false;
+                        match flat((&mut plain).await) {
+                            Ok(answer) => (false, Ok(answer)),
+                            Err(_) => (true, Err(e)),
+                        }
+                    }
+                },
+                answer = &mut plain => {
+                    searching = false;
+                    match flat(answer) {
+                        Ok(answer) if from_youtube(&answer) => (false, Ok(answer)),
+                        _ => (true, quick.await),
+                    }
+                }
+            }
+        };
+        if searching && !youtube_only && answer.as_ref().is_ok_and(|a| a.source.is_some()) {
+            // The server marks a song it finds nowhere as unavailable for
+            // everyone. This one plays: take the mark back.
+            let (server, t) = (server.clone(), t.clone());
+            tokio::spawn(async move {
+                if flat(plain.await).is_ok_and(|a| a.source.is_none()) {
+                    let _ = server.report_track_unavailable(&t, false, Some("resolved")).await;
+                }
+            });
+        }
+        (won.then_some(hinted), answer)
+    }
+
     /// Other good enough videos for `t` (best first), searched with the
     /// wording of `round`: 0 = the normal "Artist - Title" (cached, so free
     /// after the first search), later rounds word it differently.
@@ -251,9 +372,14 @@ impl Inner {
     /// (Settings > Playback) asks again with other wordings and waits a
     /// little between the tries.
     pub(super) async fn local_youtube(&self, t: &Track, hint: Option<&str>) -> Option<Resolved> {
+        self.local_youtube_opts(t, hint, false).await
+    }
+
+    /// `check`: only asks whether the song plays, nothing is downloaded.
+    async fn local_youtube_opts(&self, t: &Track, hint: Option<&str>, check: bool) -> Option<Resolved> {
         if !self.signed_in() { return None; }
         let first = self.local_youtube_match(t, hint).await;
-        self.local_youtube_from(t, first).await
+        self.local_youtube_from(t, first, check).await
     }
 
     /// Server mode, and the server answered without full YouTube audio for
@@ -271,10 +397,10 @@ impl Inner {
         self.providers.youtube.as_ref().filter(|y| y.local().is_some())?;
         tracing::info!("server found no YouTube audio, trying this computer");
         let first = self.local_youtube_match_here(t, hint, true).await;
-        self.local_youtube_from(t, first).await
+        self.local_youtube_from(t, first, false).await
     }
 
-    async fn local_youtube_from(&self, t: &Track, first: Option<(Track, f32)>) -> Option<Resolved> {
+    async fn local_youtube_from(&self, t: &Track, first: Option<(Track, f32)>, check: bool) -> Option<Resolved> {
         let yt = self.providers.youtube.as_ref()?;
         let patient = self.config.playback.patient_search;
         let rounds = if patient { 3 } else { 1 };
@@ -311,7 +437,8 @@ impl Inner {
                     break;
                 }
                 tried.push(matched.id.clone());
-                match yt.local_source(&matched.id).await {
+                let source = if check { yt.local_link(&matched.id).await } else { yt.local_source(&matched.id).await };
+                match source {
                     Ok(source) => {
                         if tried.len() > 1 {
                             // A fallback played: remember it for next time.
@@ -582,7 +709,7 @@ impl Inner {
             && self.config.providers.enabled.contains(&ProviderId::YouTube)
             && (self.config.providers.youtube_only || t.source == ProviderId::YouTube || self.resolver.priority().first() == Some(&ProviderId::YouTube))
         {
-            return self.local_youtube(t, None).await.map(Some)
+            return self.local_youtube_opts(t, None, queue_check).await.map(Some)
                 .ok_or_else(|| anyhow!(crate::ERR_YOUTUBE_FAILED));
         }
         if let Some(server) = self.live_server() {
@@ -591,20 +718,17 @@ impl Inner {
             let yt_enabled = enabled.contains(&ProviderId::YouTube);
             let priority: Vec<ProviderId> = self.resolver.priority().into_iter().filter(|p| enabled.contains(p)).collect();
             let rank = |p: ProviderId| priority.iter().position(|x| *x == p).unwrap_or(usize::MAX);
-            // The server would search YouTube for this song first (seconds on
-            // a cold server); a search from here takes a few hundred ms. A sure
-            // match travels along as the song's YouTube id.
             // The song should come from YouTube: when the server answers
             // without YouTube audio, this computer may try (see below).
             let youtube_wanted = yt_enabled && (self.config.providers.youtube_only || t.source == ProviderId::YouTube || priority.first() == Some(&ProviderId::YouTube));
-            let hinted;
-            let t = if youtube_wanted && (self.config.providers.youtube_only || priority.first() == Some(&ProviderId::YouTube)) {
-                hinted = self.youtube_id_hint(t).await;
-                hinted.as_ref().unwrap_or(t)
+            let prefer_youtube = youtube_wanted && (self.config.providers.youtube_only || priority.first() == Some(&ProviderId::YouTube));
+            let (hinted, answer) = if prefer_youtube {
+                self.resolve_with_youtube_hint(server, t, &priority, queue_check).await
             } else {
-                t
+                (None, server.resolve_with_options(t, &priority, self.config.providers.youtube_only, queue_check).await)
             };
-            match server.resolve_with_options(t, &priority, self.config.providers.youtube_only, queue_check).await {
+            let t = hinted.as_ref().unwrap_or(t);
+            match answer {
                 Ok(resp) => {
                     let hint = resp.youtube_hint.as_deref();
                     if let Some(source) = resp.source.clone().filter(|s| enabled.contains(&s.provider())) {
@@ -616,12 +740,12 @@ impl Inner {
                         }
                         let matched = resp.matched.unwrap_or_else(|| t.clone());
                         if local_yt && source.provider() == ProviderId::YouTube {
-                            return Ok(self.local_youtube(&matched, hint).await);
+                            return Ok(self.local_youtube_opts(&matched, hint, queue_check).await);
                         }
                         // A full local source can outrank a short preview.
                         let preview = matches!(source, PlaybackSource::Preview { .. });
                         if local_yt && (preview || rank(ProviderId::YouTube) < rank(source.provider())) {
-                            if let Some(r) = self.local_youtube(t, hint).await {
+                            if let Some(r) = self.local_youtube_opts(t, hint, queue_check).await {
                                 return Ok(Some(r));
                             }
                         }
@@ -638,7 +762,7 @@ impl Inner {
                         return Ok(Some(Resolved { track: matched, source, confidence: resp.confidence }));
                     }
                     if local_yt {
-                        return Ok(self.local_youtube(t, hint).await);
+                        return Ok(self.local_youtube_opts(t, hint, queue_check).await);
                     }
                     if youtube_wanted {
                         if let Some(r) = self.rescue_on_this_computer(t, hint).await {
@@ -652,7 +776,7 @@ impl Inner {
                     // 403: the server refuses YouTube for now, so it runs
                     // here until the server is asked again.
                     if yt_enabled && crate::outage::note_companion(server.base_url(), &e) && self.youtube_local() {
-                        if let Some(r) = self.local_youtube(t, None).await {
+                        if let Some(r) = self.local_youtube_opts(t, None, queue_check).await {
                             return Ok(Some(r));
                         }
                     }
@@ -660,7 +784,7 @@ impl Inner {
                     if crate::outage::note(server.base_url(), &e).await.is_none() {
                         // Server down: YouTube on this machine still works.
                         if local_yt {
-                            if let Some(r) = self.local_youtube(t, None).await {
+                            if let Some(r) = self.local_youtube_opts(t, None, queue_check).await {
                                 return Ok(Some(r));
                             }
                         }
@@ -670,7 +794,7 @@ impl Inner {
             }
         }
         if self.config.providers.youtube_only {
-            return self.local_youtube(t, None).await.map(Some).ok_or_else(|| anyhow!(crate::ERR_NOT_ON_YOUTUBE));
+            return self.local_youtube_opts(t, None, queue_check).await.map(Some).ok_or_else(|| anyhow!(crate::ERR_NOT_ON_YOUTUBE));
         }
         if let Some(r) = self.resolver.resolve_known(t).await {
             return Ok(Some(r));
@@ -1081,114 +1205,187 @@ impl Inner {
         }
     }
 
-    /// Queries every lyric source in parallel (LyricsPlus: Apple Music /
-    /// Musixmatch / default, lrc.red, server, LRCLIB), deduplicates, ranks
-    /// word-synced first, and saves the complete list to the cache.
-    pub(super) async fn fetch_all_lyrics(&self, t: &Track) -> Result<Vec<Lyrics>> {
+    /// Places of the lyrics sources in the merged list, LyricsPlus first.
+    const LYRICSPLUS: usize = crate::providers::lyricsplus::SOURCES.len();
+    const LRCRED: usize = Self::LYRICSPLUS;
+    const SERVER_LYRICS: usize = Self::LYRICSPLUS + 1;
+    const LRCLIB: usize = Self::LYRICSPLUS + 2;
+
+    /// Asks every lyric source at the same time (LyricsPlus: Apple Music /
+    /// Musixmatch / default, lrc.red, server, LRCLIB). Each answers with its
+    /// place in the merged list; `Err`: it did not answer.
+    fn ask_lyrics_sources<'a>(
+        &'a self,
+        t: &'a Track,
+    ) -> futures::stream::FuturesUnordered<futures::future::BoxFuture<'a, (usize, Result<Vec<Lyrics>>)>> {
+        use crate::providers::{lrclib, lrcred, lyricsplus};
+        use futures::FutureExt;
+        let running = futures::stream::FuturesUnordered::new();
+        for (place, source) in lyricsplus::SOURCES.into_iter().enumerate() {
+            running.push(
+                async move {
+                    let found = lyricsplus::lookup(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms, source).await;
+                    (place, found.map(|l| l.into_iter().collect()))
+                }
+                .boxed(),
+            );
+        }
+        running.push(
+            async move {
+                let asked = std::time::Instant::now();
+                let found = lrcred::lookup(&self.http, &t.title, &t.artist, t.isrc.as_deref(), t.duration_ms).await;
+                // It does not say why it has nothing: after this long it was
+                // a timeout, not an answer.
+                let slow = asked.elapsed() >= std::time::Duration::from_secs(5);
+                let found = if found.is_none() && slow { Err(anyhow!("lrc.red did not answer in time")) } else { Ok(found.into_iter().collect()) };
+                (Self::LRCRED, found)
+            }
+            .boxed(),
+        );
+        if let Some(server) = self.live_server() {
+            running.push(
+                async move {
+                    let found = match server.lyrics(&t.title, &t.artist, t.album.as_deref(), t.duration_ms.map(|d| d / 1000)).await {
+                        Ok(r) => Ok(r.iter().map(|r| Lyrics::from_response(r, 1.0)).collect()),
+                        Err(e) => {
+                            tracing::info!("server lyrics unavailable, falling back: {e:#}");
+                            // A refusal is an answer, asking again changes nothing.
+                            let refused = e.downcast_ref::<server_client::ServerError>().is_some_and(|e| matches!(e.status, 400 | 401 | 403 | 405 | 501));
+                            if refused { Ok(Vec::new()) } else { Err(e) }
+                        }
+                    };
+                    (Self::SERVER_LYRICS, found)
+                }
+                .boxed(),
+            );
+        }
         let lrc = match &self.providers.lrclib {
             Some(l) => l.clone(),
-            None => Arc::new(crate::providers::lrclib::LrcLib::new(self.http.clone())),
+            None => Arc::new(lrclib::LrcLib::new(self.http.clone())),
         };
-        let server_fut = async {
-            let Some(server) = self.live_server() else {
-                return None;
-            };
-            match server.lyrics(&t.title, &t.artist, t.album.as_deref(), t.duration_ms.map(|d| d / 1000)).await {
-                Ok(r) => r.map(|r| {
-                    let mut l = Lyrics::from_response(&r, 1.0);
-                    l.drop_fake_timing();
-                    l
-                }),
-                Err(e) => {
-                    tracing::info!("server lyrics unavailable, falling back: {e:#}");
-                    None
-                }
-            }
-        };
-
-        let (lp, red, srv, lrc_res) = futures::join!(
-            crate::providers::lyricsplus::candidates(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms),
-            crate::providers::lrcred::lookup(&self.http, &t.title, &t.artist, t.isrc.as_deref(), t.duration_ms),
-            server_fut,
-            lrc.candidates(&t.title, &t.artist, t.duration_ms),
-        );
-
-        let mut all = lp;
-        if let Some(r) = red {
-            all.push(r);
-        }
-        if let Some(s) = srv {
-            all.push(s);
-        }
-        match lrc_res {
-            Ok(v) => {
-                for item in v {
-                    let dup = all.iter().any(|existing| {
-                        existing.provider == item.provider
-                            && existing.has_word_sync() == item.has_word_sync()
-                            && existing.synced.len() == item.synced.len()
-                            && (existing.source_id.is_empty()
-                                || item.source_id.is_empty()
-                                || existing.source_id == item.source_id)
-                    });
-                    if !dup {
-                        all.push(item);
-                    }
-                }
-            }
-            Err(e) if !all.is_empty() => {
-                tracing::debug!("LRCLIB candidates failed, keeping the others: {e:#}");
-            }
-            Err(e) => return Err(e),
-        }
-
-        for l in &mut all {
-            l.drop_fake_timing();
-        }
-        all.sort_by(Lyrics::better_first);
-        self.lyrics_cache.put_alts(&lyrics::cache_key(t), &all, true);
-        Ok(all)
+        running.push(async move { (Self::LRCLIB, lrc.candidates(&t.title, &t.artist, t.duration_ms).await) }.boxed());
+        running
     }
 
-    pub(super) async fn lyrics(&self, t: &Track) -> Result<Option<Lyrics>> {
-        let key = lyrics::cache_key(t);
-        let cached = self.lyrics_cache.get_with_pin(&key);
-        let alts = self.lyrics_cache.get_alts(&key);
-
-        // User-pinned or custom lyrics always win, while still ensuring all
-        // lyric sources are loaded for the version picker.
-        if let Some((Some(pinned), true)) = cached {
-            if !alts.as_ref().is_some_and(|(_, complete, age)| *complete && *age < lyrics::ALTS_RECHECK_SECS) {
-                if let Err(e) = self.fetch_all_lyrics(t).await {
-                    tracing::debug!("lyrics sources refresh for pinned track failed: {e:#}");
+    /// The answers of all sources as one list without duplicates, word-synced
+    /// first.
+    fn merge_lyrics(parts: &[Vec<Lyrics>]) -> Vec<Lyrics> {
+        let mut all: Vec<Lyrics> = Vec::new();
+        for (place, found) in parts.iter().enumerate() {
+            for item in found {
+                let dup = all.iter().any(|existing| {
+                    existing.provider == item.provider
+                        && existing.has_word_sync() == item.has_word_sync()
+                        && existing.synced.len() == item.synced.len()
+                        && (place < Self::LYRICSPLUS
+                            || existing.source_id.is_empty()
+                            || item.source_id.is_empty()
+                            || existing.source_id == item.source_id)
+                });
+                if !dup {
+                    all.push(item.clone());
                 }
             }
-            return Ok(Some(pinned));
         }
+        all.sort_by(Lyrics::better_first);
+        all
+    }
 
-        // Complete, fresh list of all sources already cached: pick the best
-        // (preferring word-synced) without re-hitting the network.
-        if let Some((mut items, true, age)) = alts {
-            if age < lyrics::ALTS_RECHECK_SECS {
-                items.sort_by(Lyrics::better_first);
-                let best = Lyrics::pick_best(&items);
-                if best.is_some() {
-                    if cached.as_ref().and_then(|(l, _)| l.as_ref()) != best.as_ref() {
-                        self.lyrics_cache.put(&key, best.as_ref());
+    /// Runs a lookup for everyone waiting for it and saves what it found.
+    async fn run_lyrics_lookup(&self, t: &Track, lead: lyrics::Lead) {
+        let mut parts: Vec<Vec<Lyrics>> = vec![Vec::new(); Self::LRCLIB + 1];
+        let mut complete = true;
+        let mut lrclib_failed = None;
+        let mut running = self.ask_lyrics_sources(t);
+        while let Some((place, answer)) = running.next().await {
+            match answer {
+                Ok(mut found) => {
+                    for l in &mut found {
+                        l.drop_fake_timing();
                     }
-                    return Ok(best);
+                    if !found.is_empty() {
+                        parts[place] = found;
+                        lead.found(Self::merge_lyrics(&parts));
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!(place, "lyrics source did not answer: {e:#}");
+                    complete = false;
+                    if place == Self::LRCLIB {
+                        lrclib_failed = Some(e);
+                    }
                 }
             }
         }
-        if let Some((None, false)) = cached {
-            return Ok(None);
-        }
+        let all = Self::merge_lyrics(&parts);
+        lead.end(match lrclib_failed {
+            Some(e) if all.is_empty() => Err(format!("{e:#}")),
+            _ => Ok(self.lyrics_cache.save_lookup(&lyrics::cache_key(t), &all, complete)),
+        });
+    }
 
-        // Load all lyric sources in parallel and prefer word-by-word sync.
-        let all = self.fetch_all_lyrics(t).await?;
-        let found = Lyrics::pick_best(&all);
-        self.lyrics_cache.put(&key, found.as_ref());
-        Ok(found)
+    /// The running lookup of this song's lyrics, started when there is none.
+    fn lyrics_lookup(self: &Arc<Self>, t: &Track) -> lyrics::Lookup {
+        let (lookup, lead) = self.lyrics_cache.join_lookup(&lyrics::cache_key(t));
+        if let Some(lead) = lead {
+            // A task of its own: it finishes for the others when one caller
+            // stops waiting.
+            let (inner, t) = (self.clone(), t.clone());
+            tokio::spawn(async move { inner.run_lyrics_lookup(&t, lead).await });
+        }
+        lookup
+    }
+
+    /// Saved lyrics, at once. When they are due they are looked up again
+    /// behind them, not under Data Saver; that lookup comes along unless the
+    /// user pinned a version.
+    fn saved_lyrics(self: &Arc<Self>, t: &Track) -> Option<(Option<Lyrics>, Option<lyrics::Lookup>)> {
+        let saved = self.lyrics_cache.saved(&lyrics::cache_key(t))?;
+        let behind = (saved.stale && !cover::data_saver()).then(|| self.lyrics_lookup(t));
+        Some((saved.lyrics, behind.filter(|_| !saved.pinned)))
+    }
+
+    /// The lyrics to show now. With a lookup, sources are still being asked
+    /// and may bring better ones.
+    pub(super) async fn lyrics_now(self: &Arc<Self>, t: &Track) -> Result<(Option<Lyrics>, Option<lyrics::Lookup>)> {
+        if let Some(saved) = self.saved_lyrics(t) {
+            return Ok(saved);
+        }
+        let mut lookup = self.lyrics_lookup(t);
+        let (first, more) = lookup.first().await?;
+        Ok((first, more.then_some(lookup)))
+    }
+
+    /// Saved lyrics, else the best of all sources (waits for every one).
+    pub(super) async fn lyrics(self: &Arc<Self>, t: &Track) -> Result<Option<Lyrics>> {
+        if let Some((saved, _)) = self.saved_lyrics(t) {
+            return Ok(saved);
+        }
+        Ok(self.lyrics_lookup(t).end().await?.0)
+    }
+
+    /// Every version of the song's lyrics, best first. A complete saved list
+    /// comes at once and is looked up again behind it once a day (not under
+    /// Data Saver).
+    pub(super) async fn lyrics_versions(self: &Arc<Self>, t: &Track) -> Result<Vec<Lyrics>> {
+        let key = lyrics::cache_key(t);
+        let (mut items, complete, age) = self.lyrics_cache.get_alts(&key).unwrap_or_default();
+        let saver = cover::data_saver();
+        let lately = self.lyrics_cache.asked_lately(&key);
+        if complete {
+            if age >= lyrics::ALTS_RECHECK_SECS && !lately && !saver {
+                self.lyrics_lookup(t);
+            }
+        } else if !lately && (items.is_empty() || !saver) {
+            match self.lyrics_lookup(t).end().await {
+                // The saved list also has what earlier lookups found.
+                Ok((_, all)) => items = self.lyrics_cache.get_alts(&key).map_or(all, |(saved, _, _)| saved),
+                Err(e) if !items.is_empty() => tracing::debug!("lyrics versions lookup failed, showing saved ones: {e:#}"),
+                Err(e) => return Err(e),
+            }
+        }
+        items.sort_by(Lyrics::better_first);
+        Ok(items)
     }
 
     pub(super) async fn video_search(

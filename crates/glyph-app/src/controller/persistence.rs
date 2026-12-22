@@ -4,7 +4,7 @@ use super::Core;
 use glyph_core::{Config, Library};
 use glyph_errors::codes;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(super) enum SaveJob {
     Library(Box<Library>),
@@ -18,7 +18,6 @@ pub(super) enum SaveJob {
 fn save_failed(host: &dyn crate::host::Host, err: anyhow::Error, fallback: &'static str) {
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
-    use std::time::Instant;
 
     let code = glyph_core::errors::classify(&err, fallback);
     tracing::warn!(%code, %fallback, error = %err, "save failed");
@@ -46,14 +45,15 @@ pub(super) fn spawn_saver(host: std::sync::Arc<dyn crate::host::Host>) -> flume:
             let mut flushes: Vec<flume::Sender<()>> = Vec::new();
             let mut absorb = |job: SaveJob| match job {
                 SaveJob::Library(l) => {
-                    library = Some(l);
-                    activity = None;
-                }
-                SaveJob::Activity(p, a) => {
-                    if library.is_none() {
-                        activity = Some((p, a));
+                    // It holds what an earlier activity write of this library has.
+                    let path = l.storage_path.0.clone().unwrap_or_else(Library::path);
+                    if activity.as_ref().is_some_and(|(p, _)| *p == path) {
+                        activity = None;
                     }
+                    library = Some(l);
                 }
+                // Newer than a library that waits here too: written after it.
+                SaveJob::Activity(p, a) => activity = Some((p, a)),
                 SaveJob::Config(c) => config = Some(c),
                 SaveJob::Playback(p, s) => {
                     playback = Some((p, s));
@@ -74,7 +74,9 @@ pub(super) fn spawn_saver(host: std::sync::Arc<dyn crate::host::Host>) -> flume:
                 if let Err(e) = lib.save() {
                     save_failed(host.as_ref(), e, codes::GX_LIB_002);
                 }
-            } else if let Some((path, act)) = activity {
+            }
+            // After the library: a full save removes the activity file.
+            if let Some((path, act)) = activity {
                 if let Err(e) = act.save_to(&Library::activity_path_for(&path)) {
                     save_failed(host.as_ref(), e, codes::GX_LIB_002);
                 }
@@ -267,16 +269,30 @@ impl Core {
         }
     }
 
+    /// Writes everything that changed, listening activity included.
     pub fn save_if_dirty(&self) {
+        self.save_changes(true);
+    }
+
+    /// The regular save of the pump: like `save_if_dirty`, but while a song
+    /// plays listening activity waits for its deadline, so several changes
+    /// become one write. Once playback pauses or stops it is written at once.
+    pub fn save_due(&self) {
+        let due = *self.activity_due.lock().unwrap_or_else(|e| e.into_inner());
+        let wait = due.is_some_and(|t| Instant::now() < t) && matches!(self.playback_status_str(), "playing" | "loading");
+        self.save_changes(!wait);
+    }
+
+    fn save_changes(&self, activity: bool) {
         if self.library_dirty.swap(false, Ordering::Relaxed) {
-            self.activity_dirty.store(false, Ordering::Relaxed);
+            *self.activity_due.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let lib = {
                 let mut st = self.st();
                 st.library.checkpoint_playlists();
                 st.library.clone()
             };
             let _ = self.save_tx.send(SaveJob::Library(Box::new(lib)));
-        } else if self.activity_dirty.swap(false, Ordering::Relaxed) {
+        } else if activity && self.activity_due.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() {
             let (path, act) = {
                 let st = self.st();
                 let path = st.library.storage_path.0.clone().unwrap_or_else(Library::path);

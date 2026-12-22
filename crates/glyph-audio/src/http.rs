@@ -58,15 +58,20 @@ const PREWARM_BYTES: u64 = 512 * 1024;
 /// Songs whose start is loaded at the same time (the next few in the queue).
 const PREWARM_AT_ONCE: usize = 2;
 
-/// Speculation is bounded independently of playback and never queues work.
+/// Speculation is bounded independently of playback: two at once, and only the
+/// newest further request waits (the song the pointer just moved to).
 /// The same persistent range cache serves the subsequent foreground open.
 pub fn prewarm(url: String) {
     use std::collections::HashMap;
     use std::time::Instant;
     static ACTIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     static SEEN: std::sync::OnceLock<Mutex<HashMap<String, Instant>>> = std::sync::OnceLock::new();
+    static WAITING: Mutex<Option<String>> = Mutex::new(None);
     if ACTIVE.try_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst,
-        |n| (n < PREWARM_AT_ONCE).then_some(n + 1)).is_err() { return; }
+        |n| (n < PREWARM_AT_ONCE).then_some(n + 1)).is_err() {
+        *WAITING.lock().unwrap() = Some(url);
+        return;
+    }
     let mut seen = SEEN.get_or_init(Default::default).lock().unwrap();
     seen.retain(|_, at| at.elapsed() < Duration::from_secs(300));
     if seen.contains_key(&url) {
@@ -76,16 +81,89 @@ pub fn prewarm(url: String) {
     if seen.len() >= 64 { seen.clear(); }
     seen.insert(url.clone(), Instant::now());
     drop(seen);
+    WARMING.lock().unwrap().push(url.clone());
+    let started = url.clone();
     if !spawn_prewarm(move || {
-        struct Active;
-        impl Drop for Active { fn drop(&mut self) { ACTIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); } }
-        let _active = Active;
-        if completed_audio(&url).is_some() { return; }
-        if let Ok(mut source) = HttpSource::open(&url) {
-            source.prefetch_enabled = false;
-            let _ = io::copy(&mut source.take(PREWARM_BYTES), &mut io::sink());
+        struct Active(String);
+        impl Drop for Active {
+            fn drop(&mut self) {
+                warming_done(&self.0);
+                ACTIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                let waiting = WAITING.lock().ok().and_then(|mut w| w.take());
+                if let Some(url) = waiting { prewarm(url); }
+            }
         }
-    }) { ACTIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); }
+        let _active = Active(url.clone());
+        if completed_audio(&url).is_some() { return; }
+        match HttpSource::open(&url) {
+            Ok(mut source) => {
+                // Encoded while it streams (no length): nothing would be kept.
+                if source.cache.is_none() { return; }
+                source.prefetch_enabled = false;
+                let _ = io::copy(&mut source.take(PREWARM_BYTES), &mut io::sink());
+            }
+            // Try again the next time the song is prepared.
+            Err(_) => { SEEN.get().map(|s| s.lock().unwrap().remove(&url)); }
+        }
+    }) {
+        warming_done(&started);
+        ACTIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Songs whose start is being loaded ahead of time right now.
+static WARMING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn warming_done(url: &str) {
+    let mut warming = WARMING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = warming.iter().position(|u| u == url) { warming.swap_remove(i); }
+}
+
+/// Stored bytes a song needs to start from the cache alone (about 4 s).
+const START_BYTES: u64 = 128 * 1024;
+
+/// The song was clicked while its start is still being loaded ahead of time:
+/// that request is further along than a second one would be, so wait for its
+/// first bytes. Gives up when nothing arrives.
+fn join_prewarm(url: &str, cancel: Option<&Arc<AtomicBool>>) {
+    let since = std::time::Instant::now();
+    loop {
+        if is_cancelled(cancel) || !WARMING.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|u| u == url) { return; }
+        let loaded = loaded_bytes(url).map_or(0, |(bytes, _)| bytes);
+        let limit = Duration::from_millis(if loaded == 0 { 2500 } else { 4000 });
+        if loaded >= START_BYTES || since.elapsed() > limit { return; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The last time the media connection to the Glyph server was in use.
+static SERVER_USED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// Idle connections are closed after 90 s; older ones are opened again.
+const SERVER_WARM: Duration = Duration::from_secs(75);
+
+fn server_used() {
+    *SERVER_USED.lock().unwrap() = Some(std::time::Instant::now());
+}
+
+/// Opens the media connection to the Glyph server (DNS, TCP, TLS) while the
+/// song is still being looked up, so its audio request goes out at once.
+/// Does nothing while the connection is in use.
+pub fn preconnect(server: &str) {
+    let Ok(url) = reqwest::Url::parse(&format!("{}/v1/health", server.trim_end_matches('/'))) else { return };
+    {
+        let mut used = SERVER_USED.lock().unwrap();
+        if used.is_some_and(|at| at.elapsed() < SERVER_WARM) { return; }
+        *used = Some(std::time::Instant::now());
+    }
+    // A thread of its own: the pools above belong to the playing song.
+    let _ = std::thread::Builder::new().name("glyph-audio-connect".into()).spawn(move || {
+        // The same client as the audio requests, or nothing would be reused.
+        let Ok(client) = pooled_client(true) else { return };
+        if let Err(e) = client.head(url).timeout(Duration::from_secs(5)).send() {
+            *SERVER_USED.lock().unwrap() = None;
+            tracing::debug!("media preconnect failed: {}", e.without_url());
+        }
+    });
 }
 
 static SERVER_ACCESS: std::sync::RwLock<Option<(String,String)>> = std::sync::RwLock::new(None);
@@ -454,7 +532,10 @@ impl HttpSource {
                     tracing::debug!(status = %resp.status(), "retrying audio open");
                     continue;
                 }
-                Ok(resp) => return Self::from_first_response(client, url, resp, account_media, cancel),
+                Ok(resp) => {
+                    if account_media { server_used(); }
+                    return Self::from_first_response(client, url, resp, account_media, cancel);
+                }
                 Err(e) => last = Some(e),
             }
         }
@@ -551,6 +632,9 @@ impl HttpSource {
         let at = self.initial.as_ref().map(|(_, end)| *end)
             .unwrap_or(self.buf_start + self.buf.len() as u64);
         if at >= total || self.ahead.is_some() { return; }
+        // Only a few cached bytes to start from: they may not even hold one
+        // packet. Stream on from there instead of waiting for a whole block.
+        if self.from_cache && self.initial.is_none() && at < START_BYTES { return; }
         let mut worker = Self {
             client: self.client.clone(), url: self.url.clone(), pos: at,
             buf: Vec::new(), buf_start: at, mode: Mode::Ranged { total },
@@ -661,6 +745,7 @@ impl HttpSource {
                 .header(reqwest::header::RANGE, range_header(at, chunk_bytes, Some(total)))
                 .timeout(request_timeout(refill_started)?)
                 .send();
+            if self.account_media && r.is_ok() { server_used(); }
             match r {
                 Ok(resp) if !resp.status().is_success() => {
                     // An expired or refused link (4xx) does not heal by
@@ -832,6 +917,7 @@ impl AudioSource {
             if let Some(file) = completed_audio(url) {
                 return Ok(Self::File(file));
             }
+            join_prewarm(url, cancel.as_ref());
             HttpSource::open_cancellable(url, cancel).map(Self::Http)
         } else {
             let path = url.strip_prefix("file://").unwrap_or(url);

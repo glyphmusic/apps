@@ -338,9 +338,10 @@ export const handlers: Record<string, DemoHandler> = {
   stats_summary: (_, a) => summary(a.range as StatsRange),
   stats_insights: (_, a) => {
     const now = Math.floor(Date.now() / 1000);
-    if (a.timeline) return TRACKS.slice(0, 40).map((track, i) => ({
+    const plays = TRACKS.slice(0, 40).map((track, i) => ({
       track, at: now - i * 230 - Math.floor(i / 5) * 14400,
     }));
+    if (a.timeline) return plays;
     const current = summary("month");
     const last = summary("last_month");
     return {
@@ -350,6 +351,7 @@ export const handlers: Record<string, DemoHandler> = {
       })),
       current: current.top_tracks.map((x) => x.track),
       dormant: last.top_tracks.map((x) => x.track).filter((t) => !current.top_tracks.some((x) => x.track.id === t.id)),
+      night: plays.filter(({ at }) => { const hour = new Date(at * 1000).getHours(); return hour >= 22 || hour < 5; }).map((x) => x.track),
     };
   },
   stats_recap: (_, a) => recap(String(a.year)),

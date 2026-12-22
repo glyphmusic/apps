@@ -3,9 +3,10 @@
 
 use crate::dedupe::{artist_similarity, title_similarity};
 use crate::lyrics::Lyrics;
+use anyhow::{anyhow, Result};
 use glyph_protocol::{LyricLine, LyricWord};
 use serde::Deserialize;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MIRRORS: &[&str] = &[
     "https://lyricsplus.binimum.org",
@@ -14,7 +15,13 @@ const MIRRORS: &[&str] = &[
     "https://lyricsplus.prjktla.my.id",
 ];
 
+/// For one lookup, all mirrors together: the next mirror is only asked after a
+/// fast failure. A mirror that hangs does so for this song only.
 const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What is asked for separately: Apple Music, Musixmatch (word or line) and
+/// the default choice (others, such as Spotify).
+pub const SOURCES: [Option<&str>; 3] = [Some("apple"), Some("musixmatch-word,musixmatch"), None];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -187,7 +194,7 @@ fn compute_score(meta: &ApiMeta, title: &str, artist: &str, duration_ms: Option<
 }
 
 /// Fetches word/syllable-synced lyrics from LyricsPlus mirrors.
-/// Returns `None` if no mirror has lyrics for this track.
+/// `Ok(None)`: it has no lyrics for this track, `Err`: no mirror answered.
 pub async fn lookup(
     http: &reqwest::Client,
     title: &str,
@@ -195,7 +202,7 @@ pub async fn lookup(
     album: Option<&str>,
     duration_ms: Option<u64>,
     source_hint: Option<&str>,
-) -> Option<Lyrics> {
+) -> Result<Option<Lyrics>> {
     let mut query: Vec<(&str, String)> = vec![
         ("title", title.trim().to_string()),
         ("artist", artist.trim().to_string()),
@@ -210,52 +217,29 @@ pub async fn lookup(
         query.push(("source", src.to_string()));
     }
 
+    let started = Instant::now();
+    let mut failed = anyhow!("no LyricsPlus mirror");
     for base in MIRRORS {
+        let left = TIMEOUT.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            break;
+        }
         let url = format!("{base}/v2/lyrics/get");
-        let resp = match http.get(&url).query(&query).timeout(TIMEOUT).send().await {
-            Ok(r) if r.status().is_success() => r,
-            Ok(r) if r.status().as_u16() == 404 => return None,
-            Ok(_) | Err(_) => continue,
-        };
-        let Ok(parsed) = resp.json::<ApiResponse>().await else {
-            continue;
-        };
-        if let Some(lyrics) = parse_response(parsed, title, artist, duration_ms) {
-            if lyrics.match_score >= 0.55 {
-                return Some(lyrics);
+        let answer = match http.get(&url).query(&query).timeout(left).send().await {
+            Ok(r) if r.status().is_success() => r.json::<ApiResponse>().await,
+            Ok(r) if r.status().as_u16() == 404 => return Ok(None),
+            Ok(r) => {
+                failed = anyhow!("{base} answered {}", r.status());
+                continue;
             }
-            return None;
-        }
-        return None;
-    }
-    None
-}
-
-/// Fetches candidates from all LyricsPlus sources (Apple Music, Musixmatch
-/// word/line, and default/other mirrors such as Spotify) in parallel.
-pub async fn candidates(
-    http: &reqwest::Client,
-    title: &str,
-    artist: &str,
-    album: Option<&str>,
-    duration_ms: Option<u64>,
-) -> Vec<Lyrics> {
-    let (apple, mxm, other) = futures::join!(
-        lookup(http, title, artist, album, duration_ms, Some("apple")),
-        lookup(http, title, artist, album, duration_ms, Some("musixmatch-word,musixmatch")),
-        lookup(http, title, artist, album, duration_ms, None),
-    );
-    let mut out = Vec::new();
-    for item in [apple, mxm, other].into_iter().flatten() {
-        if !out.iter().any(|existing: &Lyrics| {
-            existing.provider == item.provider
-                && existing.has_word_sync() == item.has_word_sync()
-                && existing.synced.len() == item.synced.len()
-        }) {
-            out.push(item);
+            Err(e) => Err(e),
+        };
+        match answer {
+            Ok(parsed) => return Ok(parse_response(parsed, title, artist, duration_ms).filter(|l| l.match_score >= 0.55)),
+            Err(e) => failed = anyhow!("{base}: {}", e.without_url()),
         }
     }
-    out
+    Err(failed)
 }
 
 #[cfg(test)]

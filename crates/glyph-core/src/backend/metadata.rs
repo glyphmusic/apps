@@ -1,21 +1,55 @@
 use crate::{cover, downloads, import, lyrics, lyricsearch, providers, rating, Backend, Lyrics};
+use futures::future::{BoxFuture, FutureExt};
 use glyph_protocol::Track;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Lyrics also tell whether a song is explicit.
+fn remember_rating(ratings: &rating::RatingCache, track: &Track, ly: &Lyrics) {
+    let mut text = ly.plain.clone().unwrap_or_default();
+    for line in &ly.synced {
+        text.push('\n');
+        text.push_str(&line.text);
+    }
+    rating::remember_lyrics(ratings, track, &text, ly.instrumental);
+}
+
 impl Backend {
+    /// The song's lyrics: saved ones, else the best of all sources (waits for
+    /// every one). The page uses [`Backend::lyrics_now`].
     pub async fn lyrics(&self, track: &Track) -> anyhow::Result<Option<Lyrics>> {
-        let (inner, track_owned, ratings) = (self.cur(), track.clone(), self.ratings.clone());
+        let (inner, track_owned) = (self.cur(), track.clone());
         let res = self.spawn(async move { inner.lyrics(&track_owned).await }).await??;
         if let Some(ly) = &res {
-            let mut text = ly.plain.clone().unwrap_or_default();
-            for line in &ly.synced {
-                text.push('\n');
-                text.push_str(&line.text);
-            }
-            rating::remember_lyrics(&ratings, track, &text, ly.instrumental);
+            remember_rating(&self.ratings, track, ly);
         }
         Ok(res)
+    }
+
+    /// The lyrics to show right now, without waiting for slow sources. While
+    /// those are still being asked a future comes along: it ends with better
+    /// lyrics (a higher tier), or `None` when they brought nothing better or
+    /// the user picked a version meanwhile. Await it even when it no longer
+    /// matters: the final lyrics also set the song's explicit rating.
+    pub async fn lyrics_now(&self, track: &Track) -> anyhow::Result<(Option<Lyrics>, Option<BoxFuture<'static, Option<Lyrics>>>)> {
+        let (inner, track_owned) = (self.cur(), track.clone());
+        let cache = inner.lyrics_cache.clone();
+        let (now, lookup) = self.spawn(async move { inner.lyrics_now(&track_owned).await }).await??;
+        if let Some(ly) = &now {
+            remember_rating(&self.ratings, track, ly);
+        }
+        let shown = now.as_ref().map(Lyrics::tier);
+        let (ratings, track) = (self.ratings.clone(), track.clone());
+        let later = lookup.map(|lookup| {
+            async move {
+                let best = lookup.end().await.ok()?.0?;
+                remember_rating(&ratings, &track, &best);
+                let better = Some(best.tier()) > shown && !cache.is_pinned(&lyrics::cache_key(&track));
+                better.then_some(best)
+            }
+            .boxed()
+        });
+        Ok((now, later))
     }
 
     /// Songs whose lyrics contain `query` (a remembered line), with the line.
@@ -37,34 +71,7 @@ impl Backend {
     /// background once a day.
     pub async fn lyrics_candidates(&self, track: &Track) -> anyhow::Result<Vec<Lyrics>> {
         let (inner, track) = (self.cur(), track.clone());
-        let key = lyrics::cache_key(&track);
-        let saved = inner.lyrics_cache.get_alts(&key);
-        if let Some((mut items, true, age)) = saved.clone() {
-            if age >= lyrics::ALTS_RECHECK_SECS {
-                self.refresh_lyrics_versions(&track);
-            }
-            items.sort_by(Lyrics::better_first);
-            return Ok(items);
-        }
-        let res = self.spawn(async move { inner.fetch_all_lyrics(&track).await }).await?;
-        match (res, saved) {
-            (Ok(v), _) => Ok(v),
-            (Err(e), Some((mut items, _, _))) => {
-                tracing::debug!("lyrics versions lookup failed, showing saved ones: {e:#}");
-                items.sort_by(Lyrics::better_first);
-                Ok(items)
-            }
-            (Err(e), None) => Err(e),
-        }
-    }
-
-    /// Looks up every version of the song's lyrics in the background and
-    /// saves them, so "Other versions" needs no waiting.
-    fn refresh_lyrics_versions(&self, track: &Track) {
-        if let Some(rt) = self.rt.as_ref() {
-            let (inner, track) = (self.cur(), track.clone());
-            rt.spawn(async move { inner.fetch_all_lyrics(&track).await });
-        }
+        self.spawn(async move { inner.lyrics_versions(&track).await }).await?
     }
 
     /// The user picked these lyrics for `track`: they stay its lyrics.

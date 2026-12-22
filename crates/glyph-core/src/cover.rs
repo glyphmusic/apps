@@ -118,6 +118,10 @@ pub struct CoverResult {
 /// Pacing between `/v1/upstream` cover downloads (~660/min, well inside the
 /// media bucket of 1200/min per IP).
 const SERVER_REQ_GAP: Duration = Duration::from_millis(90);
+/// So many downloads may start at once after a quiet time, so a new page fills
+/// in together. The worst minute (this and ~660) still stays well below the
+/// bucket, which artist pictures and audio share.
+const SERVER_REQ_BURST: u32 = 24;
 /// Base pacing between `POST /v1/cover` metadata lookups (covered by the strict API
 /// bucket: <= 133 req/min base, adaptively slows to ~50 req/min on 429).
 const SERVER_META_REQ_GAP_BASE_MS: u64 = 450;
@@ -163,7 +167,9 @@ pub struct CoverCache {
     fetch_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// The server has no `POST /v1/cover/img` (older version): not asked again.
     server_img_unsupported: AtomicBool,
-    last_server_req: tokio::sync::Mutex<Option<std::time::Instant>>,
+    /// When the next download would start at one per `SERVER_REQ_GAP`; the
+    /// real ones run ahead of it by up to `SERVER_REQ_BURST`.
+    next_server_req: tokio::sync::Mutex<Option<std::time::Instant>>,
     last_server_meta_req: tokio::sync::Mutex<Option<std::time::Instant>>,
     server_meta_gap_ms: std::sync::atomic::AtomicU64,
     server_cooldown_until: Mutex<Option<std::time::Instant>>,
@@ -191,7 +197,7 @@ impl CoverCache {
             meta_sem: tokio::sync::Semaphore::new(2),
             fetch_locks: Mutex::new(HashMap::new()),
             server_img_unsupported: AtomicBool::new(false),
-            last_server_req: tokio::sync::Mutex::new(None),
+            next_server_req: tokio::sync::Mutex::new(None),
             last_server_meta_req: tokio::sync::Mutex::new(None),
             server_meta_gap_ms: std::sync::atomic::AtomicU64::new(SERVER_META_REQ_GAP_BASE_MS),
             server_cooldown_until: Mutex::new(None),
@@ -381,15 +387,22 @@ impl CoverCache {
         false
     }
 
-    async fn pace_server(&self) {
-        let mut last = self.last_server_req.lock().await;
-        if let Some(at) = *last {
-            let elapsed = at.elapsed();
-            if elapsed < SERVER_REQ_GAP {
-                tokio::time::sleep(SERVER_REQ_GAP - elapsed).await;
+    /// Waits for this download's turn, first come, first served (the lock
+    /// queues in order). `false`: the server asked for a pause meanwhile, so a
+    /// burst does not run on into its rate limit.
+    async fn pace_server(&self) -> bool {
+        let mut next = self.next_server_req.lock().await;
+        if let Some(at) = *next {
+            let ahead = at.saturating_duration_since(std::time::Instant::now());
+            let wait = ahead.saturating_sub(SERVER_REQ_GAP * (SERVER_REQ_BURST - 1));
+            if !wait.is_zero() {
+                tokio::time::sleep(wait).await;
             }
         }
-        *last = Some(std::time::Instant::now());
+        if self.server_cooling_down() { return false; }
+        let now = std::time::Instant::now();
+        *next = Some(next.map_or(now, |at| at.max(now)) + SERVER_REQ_GAP);
+        true
     }
 
     async fn pace_server_meta(&self) -> bool {
@@ -666,11 +679,12 @@ impl CoverCache {
                     CoverQuality::Medium => medium_cover_url(u),
                     CoverQuality::High => high_cover_url(u),
                 };
-                self.pace_server().await;
-                match self.download_and_store(&server.upstream_url(&scaled), &path, quality, low_sidecar.as_deref(), med_sidecar.as_deref()).await {
-                    Ok(()) => return Ok(Some(self.found(track, path, None, None))),
-                    Err(e) => {
-                        self.note_server_error(&e);
+                if self.pace_server().await {
+                    match self.download_and_store(&server.upstream_url(&scaled), &path, quality, low_sidecar.as_deref(), med_sidecar.as_deref()).await {
+                        Ok(()) => return Ok(Some(self.found(track, path, None, None))),
+                        Err(e) => {
+                            self.note_server_error(&e);
+                        }
                     }
                 }
             }
@@ -686,10 +700,9 @@ impl CoverCache {
         // Last resort: YouTube thumbnail only when no square/non-YouTube cover exists.
         if let Some(u) = track.cover_url.as_deref().filter(|u| is_youtube_cover(u)) {
             if let Some(server) = &self.server {
-                if self.server_cooling_down() {
+                if self.server_cooling_down() || !self.pace_server().await {
                     transient = true;
                 } else {
-                    self.pace_server().await;
                     let target = match quality {
                         CoverQuality::Low => small_cover_url(u),
                         CoverQuality::Medium => medium_cover_url(u),
@@ -802,10 +815,9 @@ impl CoverCache {
                 CoverQuality::High => high_cover_url(u),
             };
             if let Some(server) = &self.server {
-                if self.server_cooling_down() {
+                if self.server_cooling_down() || !self.pace_server().await {
                     transient = true;
                 } else {
-                    self.pace_server().await;
                     match self.download_and_store(&server.upstream_url(&scaled), path, quality, low_sidecar, med_sidecar).await {
                         Ok(()) => return (true, false, None, None),
                         Err(e) => { transient |= self.note_server_error(&e); }
@@ -840,8 +852,13 @@ impl CoverCache {
                             CoverQuality::High => meta.raw_url.clone(),
                         };
                         if let Some(url) = chosen.filter(|u| !is_youtube_cover(u)) {
-                            self.pace_server().await;
-                            match self.download_and_store(&url, path, quality, low_sidecar, med_sidecar).await {
+                            let stored = if self.pace_server().await {
+                                self.download_and_store(&url, path, quality, low_sidecar, med_sidecar).await
+                            } else {
+                                transient = true;
+                                Err(anyhow!("the server asked for a pause"))
+                            };
+                            match stored {
                                 Ok(()) => {
                                     let clean_cover = meta.raw_url.filter(|u| !is_youtube_cover(u));
                                     return (true, false, meta.album, clean_cover);
@@ -869,7 +886,10 @@ impl CoverCache {
                     if let Some(mb) = &self.server_musicbrainz {
                         server_mb_checked = true;
                         for url in Self::mb_cover_urls(mb, track).await {
-                            self.pace_server().await;
+                            if !self.pace_server().await {
+                                transient = true;
+                                break;
+                            }
                             let scaled = match quality {
                                 CoverQuality::Low => small_cover_url(&url),
                                 CoverQuality::Medium => medium_cover_url(&url),

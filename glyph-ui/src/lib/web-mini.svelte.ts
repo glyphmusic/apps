@@ -20,6 +20,13 @@ let popupWindow: Window | null = null;
 let pollTimer: number | null = null;
 let mainChannel: BroadcastChannel | null = null;
 let popupChannel: BroadcastChannel | null = null;
+/** Set while a popup window asked for the state: ends the copying to it. */
+let stopPopupSync: (() => void) | null = null;
+
+function endPopupSync() {
+  stopPopupSync?.();
+  stopPopupSync = null;
+}
 
 interface DocumentPictureInPictureApi {
   readonly window?: Window | null;
@@ -99,6 +106,7 @@ export function closeWebMini(app?: any) {
   if (mainChannel) {
     mainChannel.postMessage({ type: "close" });
   }
+  endPopupSync();
   if (app && app.miniShown) app.miniShown = false;
 }
 
@@ -212,6 +220,7 @@ function openPopupOrFallback(app: any) {
       clearInterval(pollTimer!);
       pollTimer = null;
       popupWindow = null;
+      endPopupSync();
       if (app.miniShown) app.miniShown = false;
     }
   }, 400);
@@ -255,13 +264,27 @@ export function setupWebMiniMain(app: any): () => void {
   const ch = new BroadcastChannel(CHANNEL_NAME);
   mainChannel = ch;
 
-  const sendSync = () => {
-    if (!app.ready) {
-      setTimeout(sendSync, 100);
-      return;
-    }
-    try {
-      ch.postMessage({
+  const post = (message: Record<string, unknown>) => {
+    try { ch.postMessage(message); } catch {}
+  };
+
+  // A popup asked: send it everything once, then each change until it closes.
+  // Without a popup nothing is copied. The backend gives every listener a
+  // plain copy of its own, which can be posted as it is.
+  const startSync = () => {
+    endPopupSync();
+    let timer = 0;
+    let offs: (() => void)[] = [];
+    stopPopupSync = () => {
+      clearTimeout(timer);
+      for (const off of offs) off();
+    };
+    const send = () => {
+      if (!app.ready) {
+        timer = window.setTimeout(send, 100);
+        return;
+      }
+      post({
         type: "sync",
         player: JSON.parse(JSON.stringify(app.player)),
         queue: JSON.parse(JSON.stringify(app.queue)),
@@ -270,7 +293,15 @@ export function setupWebMiniMain(app: any): () => void {
         position: app.position,
         playing: app.playing,
       });
-    } catch {}
+      const b = backend();
+      offs = [
+        b.on("player", (player) => post({ type: "state_update", player })),
+        b.on("queue", (queue) => post({ type: "state_update", queue })),
+        b.on("library", (library) => post({ type: "state_update", library })),
+        b.on("config", (config) => post({ type: "state_update", config })),
+      ];
+    };
+    send();
   };
 
   ch.onmessage = (e) => {
@@ -278,7 +309,7 @@ export function setupWebMiniMain(app: any): () => void {
     if (!data || typeof data !== "object") return;
     switch (data.type) {
       case "request_sync":
-        sendSync();
+        startSync();
         break;
       case "cmd": {
         const { cmd, args } = data;
@@ -309,6 +340,7 @@ export function setupWebMiniMain(app: any): () => void {
       }
       case "mini_shown": {
         if (!data.shown) {
+          endPopupSync();
           app.miniShown = false;
           if (popupWindow && !popupWindow.closed) {
             try { popupWindow.close(); } catch {}
@@ -320,37 +352,12 @@ export function setupWebMiniMain(app: any): () => void {
     }
   };
 
-  let offPlayer: (() => void) | undefined;
-  let offQueue: (() => void) | undefined;
-  let offLibrary: (() => void) | undefined;
-  let offConfig: (() => void) | undefined;
-  let dead = false;
-
-  const hookSubscriptions = () => {
-    if (dead) return;
-    try {
-      const b = backend();
-      offPlayer = b.on("player", (p) => {
-        try { ch.postMessage({ type: "state_update", player: JSON.parse(JSON.stringify(p)) }); } catch {}
-      });
-      offQueue = b.on("queue", (q) => {
-        try { ch.postMessage({ type: "state_update", queue: JSON.parse(JSON.stringify(q)) }); } catch {}
-      });
-      offLibrary = b.on("library", (l) => {
-        try { ch.postMessage({ type: "state_update", library: JSON.parse(JSON.stringify(l)) }); } catch {}
-      });
-      offConfig = b.on("config", (c) => {
-        try { ch.postMessage({ type: "state_update", config: JSON.parse(JSON.stringify(c)) }); } catch {}
-      });
-    } catch {
-      setTimeout(hookSubscriptions, 100);
-    }
-  };
-  hookSubscriptions();
+  // This page was reloaded while a popup stayed open: the popup asks again.
+  post({ type: "hello" });
 
   // Position streaming while playing:
   const posInterval = window.setInterval(() => {
-    if (app.playing && popupWindow && !popupWindow.closed) {
+    if (stopPopupSync && app.playing && popupWindow && !popupWindow.closed) {
       try {
         ch.postMessage({
           type: "pos_tick",
@@ -361,13 +368,9 @@ export function setupWebMiniMain(app: any): () => void {
   }, 200);
 
   return () => {
-    dead = true;
     clearInterval(posInterval);
     if (pollTimer) clearInterval(pollTimer);
-    offPlayer?.();
-    offQueue?.();
-    offLibrary?.();
-    offConfig?.();
+    endPopupSync();
     ch.close();
     if (mainChannel === ch) mainChannel = null;
   };
@@ -433,9 +436,14 @@ export function setupWebMiniPopup(app: any): () => void {
         app.ready = true;
         hookBackend();
         break;
+      case "hello":
+        ch.postMessage({ type: "request_sync" });
+        break;
       case "state_update":
         if (data.config) app.config = data.config;
-        if (data.library) app.library = data.library;
+        // Only the sections that changed, or the whole library.
+        if (data.library?.__patch) Object.assign(app.library, data.library.__patch);
+        else if (data.library) app.library = data.library;
         if (data.queue) app.queue = data.queue;
         if (data.player) {
           app.player = { ...app.player, ...data.player };

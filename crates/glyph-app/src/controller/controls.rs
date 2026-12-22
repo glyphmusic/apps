@@ -157,9 +157,9 @@ impl Core {
         }
         if did_skip {
             crate::discover::on_skip(self, skipped.as_ref());
-            self.library_changed_soon();
+            self.listening_changed_soon();
         } else if did_manual_leave {
-            self.library_changed_soon();
+            self.listening_changed_soon();
         }
         match next {
             Some(t) => {
@@ -218,7 +218,7 @@ impl Core {
                         );
                         st.last_replay_s = now_s;
                         drop(st);
-                        self.library_changed_soon();
+                        self.listening_changed_soon();
                     }
                 }
             }

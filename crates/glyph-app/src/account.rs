@@ -944,10 +944,9 @@ impl Acct {
         let from_guest = {
             let st = core.st();
             let guest = st.library.storage_path.0.as_ref() == Some(&Library::guest_path());
-            if guest {
-                if let Err(e) = st.library.save() {
-                    tracing::warn!(error = %e, "guest library: save failed");
-                }
+            // The library that goes away: listening data may still wait for its write.
+            if let Err(e) = st.library.save() {
+                tracing::warn!(error = %e, "previous library: save failed");
             }
             guest
         };
@@ -976,7 +975,16 @@ impl Acct {
                 return Err(fail(e.to_string()));
             }
         }
-        core.st().library = lib;
+        {
+            let mut st = core.st();
+            // The same for a listen counted since the save above.
+            if st.library.storage_path.0.as_ref() != Some(&path) {
+                if let Err(e) = st.library.save_activity() {
+                    tracing::warn!(error = %e, "previous library: activity save failed");
+                }
+            }
+            st.library = lib;
+        }
         if core.st().current.is_none() {
             let sess = glyph_core::PlaybackSession::load_for(&path);
             core.restore_playback_session(sess);
@@ -1054,6 +1062,10 @@ impl Acct {
         }
         let guest_session = {
             let mut st = core.st();
+            // A listen counted since the full save above still waits for its write.
+            if let Err(e) = st.library.save_activity() {
+                tracing::warn!(error = %e, "library: activity save failed");
+            }
             st.queue.clear();
             st.current = None;
             st.resolving = false;
@@ -1119,10 +1131,16 @@ impl Acct {
     fn sync_pending_count(&self, b: &Arc<Backend>) -> usize {
         let wanted = b.sync_wanted_downloads();
         let vault = b.settings_vault();
-        let st = self.core.st();
-        let snap = glyph_core::sync::snapshot(&st.library, &wanted).hold_taste_if(!st.config.taste.is_server_mode());
-        let settings = glyph_core::settings_sync::items(&st.config, vault.as_ref());
-        b.sync_pending(&snap, &settings)
+        // Counting hashes every item: not while Next, Play and the media keys
+        // wait for the state.
+        let (snap, settings) = {
+            let st = self.core.st();
+            (
+                glyph_core::sync::snapshot(&st.library, &wanted).hold_taste_if(!st.config.taste.is_server_mode()),
+                glyph_core::settings_sync::items(&st.config, vault.as_ref()),
+            )
+        };
+        b.sync_pending(snap, &settings)
     }
 
     /// A library or settings change: sync shortly after the last one.

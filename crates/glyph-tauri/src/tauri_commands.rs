@@ -562,8 +562,9 @@ pub async fn lyrics_pick(core: C<'_>, track: Track, lyrics: Value) -> Res {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn stats_insights(core: C, timeline: bool) -> Value {
-    discover::stats_insights(&core, timeline)
+pub async fn stats_insights(core: C<'_>, timeline: bool) -> Res<Value> {
+    // Async: adding up every month must not hold up the main thread.
+    Ok(discover::stats_insights(&core, timeline))
 }
 
 #[tauri::command(rename_all = "snake_case")]

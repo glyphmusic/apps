@@ -85,6 +85,12 @@ fn done_event(core: &Core, key: &str) {
     core.emit("download", json!({ "key": key, "progress": 1.0, "done": true }));
 }
 
+/// The song is on the device now: the UI can mark it as downloaded before the
+/// next library event brings the new list of downloads.
+fn saved_event(core: &Core, key: &str) {
+    core.emit("download", json!({ "key": key, "progress": 1.0, "done": true, "saved": true }));
+}
+
 /// Sends the progress of the running downloads until none is left.
 fn spawn_ticker(core: &Arc<Core>) {
     static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -252,11 +258,21 @@ fn start_downloads(core: &Arc<Core>, tracks: Vec<Track>, auto: bool, silent: boo
                 }
             };
             if removed_ours {
-                done_event(&core, &key);
+                if saved {
+                    saved_event(&core, &key);
+                } else {
+                    done_event(&core, &key);
+                }
             }
-            if saved {
-                core.emit_library();
+            // The library event carries every downloaded song: in a batch one
+            // every few seconds is enough, `saved` marks the song until then.
+            if saved && total > 1 {
+                core.emit_library_soon();
             }
+        }
+        // The batch is over, also when the rest was cancelled or failed.
+        if ok > 0 {
+            core.emit_library();
         }
         if silent {
             return;

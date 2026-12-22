@@ -1,5 +1,6 @@
 //! Embed backend: the official YouTube IFrame Player / SoundCloud Widget in a
-//! small, always visible player. We never touch the audio stream itself.
+//! small player. The apps keep it outside the visible area (App.svelte,
+//! MainActivity.java). We never touch the audio stream itself.
 //!
 //! # Design (event-loop constraint)
 //!

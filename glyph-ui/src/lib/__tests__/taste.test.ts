@@ -51,7 +51,7 @@ describe("taste engine (web & demo)", () => {
     expect(JSON.stringify(stats.syncItems("local"))).not.toContain("alice");
     const info = stats.insights(false);
     if (Array.isArray(info)) throw new Error("Missing insights");
-    const shelves = buildShelves({ ...info, tags: {} }, [], [], [], new Set(), (t) => t.id !== paused.id, () => undefined);
+    const shelves = buildShelves({ ...info, tags: {} }, [], [], [], new Set(), (t) => t.id !== paused.id, () => undefined, () => false);
     expect(shelves.find((s) => s.key === "shelf.rediscover")?.tracks).toEqual([old]);
     stats.clear();
     expect(stats.insights(true, "alice")).toEqual([]);

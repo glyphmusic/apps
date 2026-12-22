@@ -19,7 +19,8 @@
 // "settings" | "menu" | "dialog" | "toasts" | "tooltip" | "mini-player" |
 // "tab-bar" | "mini-bar" | "now-playing" | "now-playing-cover"]`.
 import { watchSkinScroll } from "./skin-scroll";
-import { animationFps } from "./animation-frames";
+import { animateFrames, animationFps } from "./animation-frames";
+import { activity } from "./window-activity.svelte";
 import { animateUi } from "./ui.svelte";
 import { setIconOverrides } from "./icon-overrides.svelte";
 import { setCornerScale, type CornerPart } from "./corners";
@@ -88,8 +89,10 @@ const BASE_RADIUS = 10;
 
 /** Limit paint-heavy decorations even on high-refresh desktop displays.
  * Only inspect the validated plugin sheet. Leave controls, finite effects,
- * transform animations and plugin-defined timing curves alone. */
-function limitDecorations(rules: CSSRuleList, fps: number) {
+ * transform animations and plugin-defined timing curves alone.
+ * Returns the names of the animations it limited. */
+function limitDecorations(rules: CSSRuleList, fps: number): Set<string> {
+  const limited = new Set<string>();
   const tracks: CSSKeyframesRule[] = [];
   const durations = new Map<string, number>();
   function visit(list: CSSRuleList) {
@@ -128,6 +131,7 @@ function limitDecorations(rules: CSSRuleList, fps: number) {
     // CSS restarts steps at every keyframe. Divide the total frame count
     // at the actual offsets so shorter segments do not run at a higher fps.
     frames.sort((a, b) => parseFloat(b.keyText) - parseFloat(a.keyText));
+    limited.add(track.name);
     const total = Math.round(seconds * fps);
     let end = total;
     for (const f of frames) {
@@ -136,6 +140,65 @@ function limitDecorations(rules: CSSRuleList, fps: number) {
       end = start;
     }
   }
+  return limited;
+}
+
+// Phones: the browser works on a running decoration (falling snow) at the
+// display's full rate, also between its steps, for as long as the app is
+// open (#111). So they stand still there and one slow loop moves them on.
+const PHONE_DECORATION_FPS = 12;
+let slowNames = new Set<string>();
+const slowed = new Set<CSSAnimation>();
+let stopSlow: (() => void) | undefined;
+let slowAt = 0;
+
+function slowDecorations(names: Set<string>) {
+  document.removeEventListener("animationstart", slowStarted);
+  slowNames = names;
+  for (const a of slowed) if (!names.has(a.animationName)) {
+    slowed.delete(a);
+    if (!stylesPause(a)) a.play();
+  }
+  if (!names.size) return;
+  document.addEventListener("animationstart", slowStarted);
+  for (const a of document.getAnimations()) slowDown(a);
+}
+function slowStarted(e: AnimationEvent) {
+  if (!slowNames.has(e.animationName) || !(e.target instanceof Element)) return;
+  for (const a of e.target.getAnimations({ subtree: true })) slowDown(a);
+}
+/** Styles can still ask for a pause (Compact.svelte: the page under the
+ *  player), but that no longer reaches an animation a script has paused. */
+function stylesPause(a: CSSAnimation) {
+  const effect = a.effect as KeyframeEffect | null;
+  return !effect?.target || getComputedStyle(effect.target, effect.pseudoElement).animationPlayState === "paused";
+}
+function slowDown(a: Animation) {
+  if (!(a instanceof CSSAnimation) || !slowNames.has(a.animationName) || a.playState === "idle") return;
+  // Also one that styles hold still for now (the prepared player): it would
+  // start at full rate later, without another event.
+  a.pause();
+  slowed.add(a);
+  if (stopSlow) return;
+  slowAt = performance.now();
+  stopSlow = animateFrames(moveSlowed, undefined, () => PHONE_DECORATION_FPS);
+}
+function moveSlowed(now: number) {
+  const passed = Math.min(250, Math.max(0, now - slowAt));
+  slowAt = now;
+  for (const a of slowed) {
+    if (a.playState === "idle" || !(a.effect as KeyframeEffect | null)?.target?.isConnected) slowed.delete(a);
+    // watchWindowActivity lets animations run again after a break.
+    else if (a.playState === "running") a.pause();
+  }
+  if (!activity.hidden && activity.focused && !activity.thermalLimited) {
+    // Read all, then write: one style pass per step instead of one for each.
+    const moving = [...slowed].filter((a) => !stylesPause(a));
+    for (const a of moving) a.currentTime = Number(a.currentTime ?? 0) + passed;
+  }
+  if (slowed.size) return;
+  stopSlow?.();
+  stopSlow = undefined;
 }
 
 let stopScroll: (() => void) | undefined;
@@ -322,7 +385,7 @@ function pickFont(looks: PluginLook[], kind: "text" | "mono"): { face: string; s
 }
 
 /** Applies the looks (plugins sorted by name; the first font / radius / icon wins). */
-export function applyLooks(looks: PluginLook[], performanceMode = false) {
+export function applyLooks(looks: PluginLook[], performanceMode = false, phone = false) {
   if (typeof document === "undefined") return;
   const root = document.documentElement.style;
   const font = pickFont(looks, "text");
@@ -378,6 +441,7 @@ export function applyLooks(looks: PluginLook[], performanceMode = false) {
   if (!sheets.length && !faces.length) {
     stopScroll?.();
     stopScroll = undefined;
+    slowDecorations(new Set());
     styleEl?.remove();
     styleEl = null;
     return;
@@ -390,14 +454,16 @@ export function applyLooks(looks: PluginLook[], performanceMode = false) {
   const css = [...faces, ...sheets.map((l) => `/* plugin: ${l.plugin} */\n${l.css}`)].join("\n\n");
   const thermalLimited = (window as Window & { __glyphThermalLimited?: boolean }).__glyphThermalLimited === true;
   const fps = animationFps(performanceMode || thermalLimited);
-  if (styleEl.isConnected && styleEl.dataset.fps === String(fps) && styleEl.textContent === css) return;
-  styleEl.dataset.fps = String(fps);
+  const rate = phone ? "phone" : String(fps);
+  if (styleEl.isConnected && styleEl.dataset.fps === rate && styleEl.textContent === css) return;
+  styleEl.dataset.fps = rate;
   document.head.appendChild(styleEl);
   // Fonts first: a style sheet can still set --font itself.
   stopScroll?.();
   stopScroll = css.includes("--glyph-scroll-motion") ? watchSkinScroll() : undefined;
   styleEl.textContent = css;
-  if (styleEl.sheet) limitDecorations(styleEl.sheet.cssRules, fps);
+  const limited = styleEl.sheet ? limitDecorations(styleEl.sheet.cssRules, fps) : new Set<string>();
+  slowDecorations(phone ? limited : new Set());
 }
 
 /** Last check before the sheet goes in: url() only with inlined data, nothing else that loads, balanced braces. */

@@ -6,10 +6,14 @@
   import type { Snippet } from "svelte";
   import { fadeEdges } from "../../ui.svelte";
   import { sideScroll } from "../../scroll-intent";
-  let { children }: { children: Snippet } = $props();
+  import { useShelf } from "./card-fill.svelte";
+  // With `total` (how many cards there are) `children` gets the number of
+  // cards to show now: the visible ones first, the rest a little later.
+  let { total, children }: { total?: number; children: Snippet<[number]> } = $props();
+  const shelf = useShelf(() => total ?? 0);
 </script>
 
-<div class="hs rise-list" data-part="shelf" use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>{@render children()}</div>
+<div class="hs rise-list" data-part="shelf" use:shelf.watch use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>{@render children(total == null ? Infinity : shelf.count)}</div>
 
 <style>
   .hs { display: flex; gap: 4px; margin: 0 calc(var(--page-x) * -1) 0 -8px; padding-right: var(--page-x); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }

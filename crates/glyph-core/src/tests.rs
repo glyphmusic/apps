@@ -68,6 +68,8 @@ async fn configured_server_resolves_and_downloads_without_fallback() {
     assert!(backend.download(&video).await.unwrap().is_none());
     assert!(backend.cur().download_url(&track).await.unwrap().is_none());
     assert!(backend.cur().video_resolve(&video.id).await.is_err());
+    // The answer from above is still kept for a replay.
+    backend.clear_stream_cache_for(&track);
     assert!(backend.resolve(&track).await.is_err(), "server errors must not use cached direct URLs");
     let _session = account::test_access(&base, "valid");
     // A server match for a track without a known video id must be remembered
@@ -491,4 +493,20 @@ async fn live_benchmark_download_preparing_and_total_speed() {
 
     std::env::remove_var("GLYPH_DATA_DIR");
     std::env::remove_var("GLYPH_CACHE_DIR");
+}
+
+#[test]
+fn prepared_sources_never_mix_two_uploads_of_a_song() {
+    let upload = |id: &str, title: &str| dedupe::test_track(ProviderId::YouTube, id, title, "Artist", Some(200_000));
+    let (song, video) = (upload("aaaaaaaaaaa", "Song"), upload("bbbbbbbbbbb", "Song (Official Video)"));
+    assert_eq!(dedupe::track_key(&song), dedupe::track_key(&video));
+    let warm = WarmCache::default();
+    for t in [&song, &video] {
+        let source = PlaybackSource::Stream { provider: t.source, url: format!("https://s/{}", t.id), mime: None };
+        keep_warm(&warm, warm_key(t), &Resolved { track: t.clone(), source, confidence: 1.0 });
+    }
+    let found = |t: &Track| warm.entries.lock().unwrap().get(&warm_key(t)).and_then(|(_, r)| r.clone()).map(|r| r.track.id);
+    assert_eq!((found(&song), found(&video)), (Some(song.id.clone()), Some(video.id.clone())));
+    warm.forget(&song);
+    assert_eq!((found(&song), found(&video)), (None, None));
 }

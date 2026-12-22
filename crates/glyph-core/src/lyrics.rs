@@ -6,6 +6,10 @@ use crate::paths;
 use glyph_protocol::{LyricLine, LyricWord, LyricsResponse, ProviderId, Track};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+mod lookup;
+pub(crate) use lookup::{Lead, Lookup};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lyrics {
@@ -392,6 +396,9 @@ struct CacheEntry {
     source_id: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pinned: bool,
+    /// "Not found", but not every source answered.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    partial: bool,
     lyrics: Option<LyricsResponse>,
 }
 
@@ -403,6 +410,7 @@ impl CacheEntry {
             provider_name: Some(l.provider.clone()),
             source_id: l.source_id.clone(),
             pinned: false,
+            partial: false,
             lyrics: Some(l.to_response()),
         }
     }
@@ -422,7 +430,7 @@ impl CacheEntry {
 #[derive(Serialize, Deserialize, Default)]
 struct AltsEntry {
     fetched: u64,
-    /// The full search ran (not only the quick one while loading the song).
+    /// Every source answered (one that timed out may still have more).
     #[serde(default)]
     complete: bool,
     #[serde(default)]
@@ -432,14 +440,89 @@ struct AltsEntry {
 /// Saved versions: shown at once, then looked up again after this long.
 pub const ALTS_RECHECK_SECS: u64 = 24 * 3600;
 
+/// What is saved for a song, shown without waiting for any source.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Saved {
+    /// `None`: "not found" is saved.
+    pub lyrics: Option<Lyrics>,
+    /// The user's own choice, no lookup replaces it.
+    pub pinned: bool,
+    /// Time to look again: old, or a source did not answer last time.
+    pub stale: bool,
+}
+
+/// A lookup checks for a pin and writes in one step: it must not undo a pick
+/// the user makes while it runs.
+static SAVING: Mutex<()> = Mutex::new(());
+
 /// Local lyrics cache (one JSON file per song in the data dir).
 pub struct LyricsCache {
     dir: PathBuf,
+    lookups: lookup::Lookups,
 }
 
 impl LyricsCache {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir }
+        Self { dir, lookups: Default::default() }
+    }
+
+    /// The running lookup of a song; with a [`Lead`] the caller has to do it.
+    pub(crate) fn join_lookup(&self, key: &str) -> (Lookup, Option<Lead>) {
+        self.lookups.join(key)
+    }
+
+    /// The song was looked up a moment ago (asking again brings nothing new).
+    pub(crate) fn asked_lately(&self, key: &str) -> bool {
+        self.lookups.asked_lately(key)
+    }
+
+    /// What to show for a song right now. `None`: unknown, or "not found"
+    /// from long ago.
+    pub fn saved(&self, key: &str) -> Option<Saved> {
+        let (versions, fresh) = match self.get_alts(key) {
+            Some((items, complete, age)) => (items, complete && age < ALTS_RECHECK_SECS),
+            None => (Vec::new(), false),
+        };
+        let best = Lyrics::pick_best(&versions);
+        let (lyrics, pinned) = match (self.get_with_pin(key), best) {
+            (Some((Some(l), true)), _) => (l, true),
+            // The version list may hold better ones than the last pick.
+            (Some((Some(l), false)), Some(b)) if b.tier() < l.tier() => (l, false),
+            (_, Some(b)) => (b, false),
+            (Some((Some(l), false)), None) => (l, false),
+            (Some((None, _)), None) => {
+                let partial = paths::read_json::<CacheEntry>(&self.dir.join(format!("{key}.json"))).is_some_and(|e| e.partial);
+                return Some(Saved { lyrics: None, pinned: false, stale: partial && !self.asked_lately(key) });
+            }
+            (None, None) => return None,
+        };
+        Some(Saved { lyrics: Some(lyrics), pinned, stale: !fresh && !self.asked_lately(key) })
+    }
+
+    pub fn is_pinned(&self, key: &str) -> bool {
+        self.get_with_pin(key).is_some_and(|(_, pinned)| pinned)
+    }
+
+    /// Saves what a lookup found (`complete`: every source answered) and
+    /// returns the song's lyrics from now on. A lookup that found nothing
+    /// never takes saved lyrics away, and one with sources missing only
+    /// replaces them by better ones.
+    pub fn save_lookup(&self, key: &str, found: &[Lyrics], complete: bool) -> Option<Lyrics> {
+        let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        self.put_alts(key, found, complete);
+        let old: Option<CacheEntry> = paths::read_json(&self.dir.join(format!("{key}.json")));
+        let old = old.as_ref().and_then(CacheEntry::lyrics);
+        let best = Lyrics::pick_best(found);
+        let keep = match (&old, &best) {
+            (Some(_), None) => true,
+            (Some(o), Some(b)) => self.is_pinned(key) || (!complete && Lyrics::better_first(b, o).is_ge()),
+            (None, _) => false,
+        };
+        if keep {
+            return old;
+        }
+        self.write_entry(key, best.as_ref(), false, !complete);
+        best
     }
 
     /// `Some((Some(l), pinned))` hit, `Some((None, false))` cached "not found",
@@ -471,20 +554,22 @@ impl LyricsCache {
     }
 
     pub fn put(&self, key: &str, lyrics: Option<&Lyrics>) {
-        self.write_entry(key, lyrics, false);
+        self.write_entry(key, lyrics, false, false);
     }
 
     pub fn put_pinned(&self, key: &str, lyrics: &Lyrics) {
-        self.write_entry(key, Some(lyrics), true);
+        let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        self.write_entry(key, Some(lyrics), true, false);
     }
 
-    fn write_entry(&self, key: &str, lyrics: Option<&Lyrics>, pinned: bool) {
+    fn write_entry(&self, key: &str, lyrics: Option<&Lyrics>, pinned: bool, partial: bool) {
         let e = CacheEntry {
             fetched: paths::now_unix(),
             score: lyrics.map(|l| l.match_score).unwrap_or(0.0),
             provider_name: lyrics.map(|l| l.provider.clone()),
             source_id: lyrics.map(|l| l.source_id.clone()).unwrap_or_default(),
             pinned,
+            partial: partial && lyrics.is_none(),
             lyrics: lyrics.map(Lyrics::to_response),
         };
         if let Err(err) = paths::write_json(&self.dir.join(format!("{key}.json")), &e) {
@@ -644,6 +729,32 @@ mod tests {
         let (items, complete, _) = c.get_alts("k").unwrap();
         assert_eq!(items.len(), 2);
         assert!(complete);
+    }
+
+    #[test]
+    fn a_lookup_never_loses_saved_lyrics() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = LyricsCache::new(dir.path().to_path_buf());
+        let with_score = |src: &str| Lyrics { match_score: 0.75, ..lyrics(src) };
+        let line = with_score("[00:01.00] a\n[00:02.00] b");
+        let word = with_score("[00:01.00] <00:01.00>a\n[00:02.00] <00:02.00>b");
+
+        assert_eq!(c.save_lookup("k", std::slice::from_ref(&word), true), Some(word.clone()));
+        // Only a weaker source answered, then nobody had anything.
+        assert_eq!(c.save_lookup("k", std::slice::from_ref(&line), false), Some(word.clone()));
+        assert_eq!(c.save_lookup("k", &[], true), Some(word.clone()));
+        assert_eq!(c.saved("k"), Some(Saved { lyrics: Some(word.clone()), pinned: false, stale: false }));
+
+        // The user's pick stays, also when it was made during the lookup.
+        c.put_pinned("picked", &line);
+        assert_eq!(c.save_lookup("picked", std::slice::from_ref(&word), true), Some(line.clone()));
+        assert_eq!(c.saved("picked").unwrap().lyrics, Some(line.clone()));
+
+        // A source that did not answer is asked again soon, not after a day.
+        assert_eq!(c.save_lookup("new", &[], false), None);
+        assert!(c.saved("new").unwrap().stale);
+        assert_eq!(c.save_lookup("new", std::slice::from_ref(&line), false), Some(line.clone()));
+        assert_eq!(c.saved("new"), Some(Saved { lyrics: Some(line), pinned: false, stale: true }));
     }
 
     #[test]

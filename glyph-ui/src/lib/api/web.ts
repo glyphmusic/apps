@@ -110,6 +110,23 @@ function saveCoverUrlsSoon(m: Map<string, { url: string | null; expiresAt: numbe
 
 /** Deep copy, like Tauri's JSON bridge: the UI never holds our objects. */
 const wire = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
+
+/** The library as JSON text per section. Comparing, saving and sending an edit
+ *  all use this text, so the songs are written out only once. */
+type LibraryText = Map<string, string>;
+function libraryText(library: Library): LibraryText {
+  const out: LibraryText = new Map();
+  for (const [key, value] of Object.entries(library)) if (value !== undefined) out.set(key, JSON.stringify(value));
+  return out;
+}
+const joinText = (sections: Iterable<[string, string]>) =>
+  `{${Array.from(sections, ([key, json]) => `${JSON.stringify(key)}:${json}`).join(",")}}`;
+
+/** The start waits this long for the server's first answer, then opens without it. */
+const HEALTH_WAIT_MS = 250;
+const HEALTH_TIMEOUT_MS = 8000;
+/** Found albums and covers are saved together after this pause. */
+const META_BATCH_MS = 1000;
 const shuffled = <T>(a: T[]) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 
 type CoverLookup = { url: string | null; album: string | null };
@@ -158,6 +175,9 @@ export class WebBackend implements Backend {
   private coverInflight = new Map<string, { promise: Promise<CoverLookup | null>; signals: (AbortSignal | undefined)[] }>();
   private coverQueue: { t: Track; key: string; signals: (AbortSignal | undefined)[]; resolve: (result: CoverLookup | null) => void }[] = [];
   private pendingLibraryMeta?: Map<string, Track[]>;
+  /** Found albums and covers that still have to go into the library. */
+  private foundMeta: { track: Track; album: string | null; url: string | null }[] = [];
+  private foundMetaTimer?: ReturnType<typeof setTimeout>;
   private coverActive = 0;
   private lastCoverReqAt = 0;
   private coverTimer?: ReturnType<typeof setTimeout>;
@@ -165,6 +185,8 @@ export class WebBackend implements Backend {
   private preloadTimer = 0;
   private preloadCooldownUntil = 0;
   private preloadSeq = 0;
+  /** The last try to prepare the next song near the end of this one. */
+  private lateTry = { key: "", at: 0 };
   private playingFrom: ListKey | null = null;
   private lastMediaPosAt = 0;
   private lastMediaDur: number | null = null;
@@ -365,7 +387,12 @@ export class WebBackend implements Backend {
           if (next) {
             const cached = this.peekResolvedTrack(next);
             if (cached === undefined) {
-              void this.preloadQueue(++this.preloadSeq);
+              // This runs several times a second: a new try would cancel the last one.
+              const key = trackKey(next);
+              if (this.lateTry.key !== key || Date.now() - this.lateTry.at > 8_000) {
+                this.lateTry = { key, at: Date.now() };
+                void this.preloadQueue(++this.preloadSeq);
+              }
             } else if (cached) {
               this.engine.preload(cached);
             }
@@ -396,14 +423,16 @@ export class WebBackend implements Backend {
     if (this.player.current) this.metadata(this.player.current);
     if (typeof window !== "undefined") {
       this.notifyLibrary = watchLibrary(() => { void this.editLibrary(); });
-      const flush = () => this.saveSessionNow();
+      const flush = () => { this.saveSessionNow(); this.saveFoundMeta(); };
       window.addEventListener("pagehide", flush);
       window.addEventListener("beforeunload", flush);
+      window.addEventListener("online", () => this.retryHealth());
       if (typeof document !== "undefined") {
         document.addEventListener("visibilitychange", () => {
           if (document.visibilityState === "hidden") {
-            this.saveSessionNow();
+            flush();
           } else {
+            this.retryHealth();
             void this.editLibrary();
             this.emit("player", { ...this.player });
             this.syncMediaPlaybackState();
@@ -416,20 +445,55 @@ export class WebBackend implements Backend {
 
   // ---- Backend ----
   async snapshot(): Promise<Snapshot> {
+    const health = this.checkHealth();
     await this.editLibrary();
+    // All of this is stored in the browser, so a slow or hanging connection
+    // must not hold it back. A later answer arrives as a `backend` event.
+    await Promise.race([health, new Promise((resolve) => setTimeout(resolve, HEALTH_WAIT_MS))]);
+    this.connect.sync();
+    const rest: Omit<Snapshot, "library"> = {
+      config: this.config, queue: this.queue, player: this.player, backend: this.state,
+      account: this.account.uiAccount(), version: VERSION, platform: "web", first_run: false, output_devices: [], update: null,
+    };
+    this.sentLibrary = this.uiLibrary();
+    return { ...wire(rest), library: JSON.parse(joinText(this.sentLibrary)) as Library };
+  }
+
+  private healthCheck?: Promise<void>;
+  /** Asks the server what it offers; `backend` tells the UI the result. */
+  private checkHealth(): Promise<void> {
+    this.healthCheck ??= this.askHealth().finally(() => { this.healthCheck = undefined; });
+    return this.healthCheck;
+  }
+
+  private async askHealth() {
+    const wasOffline = this.state.kind === "offline";
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(new DOMException("signal timed out", "TimeoutError")), HEALTH_TIMEOUT_MS);
     try {
-      const h = await server.health();
+      const h = await server.health(limit.signal);
       this.state = h.protocol_version === 1 ? { kind: "ready", mode: "server" } : { kind: "incompatible", version: h.protocol_version };
       this.account.setAccountsAvailable(Boolean(h.accounts ?? h.capabilities?.includes("accounts") ?? true));
       this.coversAvailable = Boolean(h.covers ?? h.capabilities?.includes("covers") ?? true);
+      if (wasOffline) this.discovery.dropHomeRequest();
     } catch (e) {
       this.state = { kind: "offline", reason: String((e as Error)?.message ?? e) };
+    } finally {
+      clearTimeout(timer);
     }
-    this.connect.sync();
-    return wire({
-      config: this.config, library: this.libraryWithTop(), queue: this.queue, player: this.player, backend: this.state,
-      account: this.account.uiAccount(), version: VERSION, platform: "web", first_run: false, output_devices: [], update: null,
-    } satisfies Snapshot);
+    this.emit("backend", this.state);
+  }
+
+  /** The connection may be back. A check still running began before that, so wait for its result first. */
+  private retryHealth() {
+    void Promise.resolve(this.healthCheck).then(() => {
+      if (this.state.kind === "offline") return this.checkHealth();
+    });
+  }
+
+  /** `init` listens before it asks for the snapshot, so no answer is lost in between. */
+  async listenBackend(cb: (state: BackendState) => void): Promise<() => void> {
+    return this.on("backend", cb);
   }
 
   async call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -557,7 +621,8 @@ export class WebBackend implements Backend {
           const url = res?.url ?? (cached && cached.expiresAt > Date.now() ? cached.url : null) ?? item.t.cover_url ?? null;
           const album = res?.album?.trim() || null;
           if ((album || (res?.url && !isYoutubeCover(res.url))) && this.tracksMissingMeta().has(trackKey(item.t))) {
-            void this.editLibrary(() => this.backfillTrackMeta(item.t, album, res?.url ?? null), { metadataOnly: true });
+            this.foundMeta.push({ track: item.t, album, url: res?.url ?? null });
+            this.foundMetaTimer ??= setTimeout(() => this.saveFoundMeta(), META_BATCH_MS);
           }
           if (this.coverCache.size >= 500) {
             const oldest = this.coverCache.keys().next().value;
@@ -625,8 +690,45 @@ export class WebBackend implements Backend {
     return changed;
   }
 
-  private libraryWithTop(): Library {
-    return { ...this.library, home_top: computeHomeTop(this.library, this.stats), snoozed_tracks: activeBreaks(this.discovery.tasteStore) };
+  /** One edit for everything found lately: a long list finds a cover every
+   *  180 ms, and each edit saves the whole library. */
+  private saveFoundMeta() {
+    clearTimeout(this.foundMetaTimer);
+    this.foundMetaTimer = undefined;
+    const found = this.foundMeta;
+    if (!found.length) return;
+    this.foundMeta = [];
+    void this.editLibrary(() => {
+      let changed = false;
+      for (const { track, album, url } of found) changed = this.backfillTrackMeta(track, album, url) || changed;
+      return changed;
+    }, { metadataOnly: true });
+  }
+
+  /** The library's sections for the UI, with those worked out from statistics and taste. */
+  private uiLibrary(sections = libraryText(this.library)): LibraryText {
+    sections.set("home_top", JSON.stringify(computeHomeTop(this.library, this.stats)));
+    sections.set("snoozed_tracks", JSON.stringify(activeBreaks(this.discovery.tasteStore)));
+    return sections;
+  }
+
+  /** The sections as the UI has them. Unset: the next event carries the whole library. */
+  private sentLibrary?: LibraryText;
+
+  /** Sends only the sections that changed (`{ __patch: {..} }`, like the native
+   *  core), so lists that did not change are not redrawn. */
+  private emitLibrary(next: LibraryText, whole: boolean) {
+    const listeners = [...(this.subs.get("library") ?? [])];
+    const sent = whole ? undefined : this.sentLibrary;
+    // Nobody heard this one: a patch on top of it would miss something.
+    this.sentLibrary = listeners.length ? next : undefined;
+    if (!listeners.length) return;
+    // A patch cannot take a section away.
+    const base = sent && [...sent.keys()].every((key) => next.has(key)) ? sent : undefined;
+    const changed = [...next].filter(([key, json]) => base?.get(key) !== json);
+    if (!changed.length) return;
+    const text = base ? `{"__patch":${joinText(changed)}}` : joinText(changed);
+    for (const cb of listeners) cb(JSON.parse(text));
   }
 
   /** Playback help ("Glyph can't play here"): what this visit saw. */
@@ -694,8 +796,9 @@ export class WebBackend implements Backend {
     { sync = true, metadataOnly = false } = {},
   ) {
     const owner = this.activeAccountId;
-    let updated = false, written = false;
+    let updated = false, written = false, replaced = false;
     let serialized: string | undefined;
+    let sections: LibraryText | undefined;
     let editError: unknown;
     await this.libraryStorage.transact((json) => {
       if (owner !== this.activeAccountId) return;
@@ -720,16 +823,25 @@ export class WebBackend implements Backend {
       try { result = edit?.(this.library); }
       catch (error) { editError = error; throw error; }
       if (!result) return;
-      if (result !== true) this.library = result;
+      if (result !== true) {
+        this.library = result;
+        replaced = true;
+        // Another account's library: its Home is not this one's.
+        this.discovery.invalidateHome();
+      }
       if (!metadataOnly) this.pendingLibraryMeta = undefined;
       if (this.library.playlist_trash) {
         const now = Date.now();
         this.library.playlist_trash = this.library.playlist_trash.filter((x) => now - (x.at ??= now) < 7 * 86_400_000);
       }
       written = true;
-      serialized = JSON.stringify({ _owner: this.activeAccountId, ...this.library });
+      sections = libraryText(this.library);
+      serialized = joinText([["_owner", JSON.stringify(this.activeAccountId)], ...sections]);
       return serialized;
     }).catch((error) => {
+      // Rolled back: compare with nothing, the next event sends everything.
+      sections = undefined;
+      this.sentLibrary = undefined;
       if ((written || editError) && owner === this.activeAccountId) {
         const { _owner, ...saved } = JSON.parse(this.committedLibrary ?? "{}");
         this.library = { ...emptyLibrary(), ...(_owner === undefined || _owner === owner ? saved : {}) };
@@ -746,7 +858,7 @@ export class WebBackend implements Backend {
       this.notifyLibrary?.();
       if (sync) this.account.scheduleSync();
     }
-    if (written || updated) this.emit("library", this.libraryWithTop());
+    if (written || updated) this.emitLibrary(this.uiLibrary(sections), updated || replaced);
   }
 
   private loadSessionData(accountId: string | null) {
@@ -1021,6 +1133,8 @@ export class WebBackend implements Backend {
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const upcoming = this.upcomingQueueTracks(10);
     if (!upcoming.length) return;
+    // The next song does not wait for the check of the whole queue.
+    if (!this.unavailableKeys.has(trackKey(upcoming[0]))) void this.resolveTrack(upcoming[0], false, true);
     await this.queryUnavailableTracks(upcoming);
     if (seq !== this.preloadSeq) return;
     const p = this.player;

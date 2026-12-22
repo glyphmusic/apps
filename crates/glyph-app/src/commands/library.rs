@@ -517,11 +517,15 @@ pub fn list_opened(core: C, list: ListKey) {
             b.warm(first);
         }
     }
-    lib(&core, |l| {
-        l.push_recent_list(list.clone());
+    {
+        let mut st = core.st();
+        st.library.push_recent_list(list.clone());
         // Opening a list counts a little for its place in the sidebar.
-        l.record_list_use(&list, 0.25, glyph_core::paths::now_unix());
-    });
+        st.library.record_list_use(&list, 0.25, glyph_core::paths::now_unix());
+    }
+    // Both live in the small activity file: no full save for an opened list.
+    core.listening_changed_soon();
+    core.emit_library();
 }
 
 pub fn search_history_add(core: C, item: SearchItem) {

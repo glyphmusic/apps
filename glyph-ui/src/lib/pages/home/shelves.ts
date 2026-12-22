@@ -1,7 +1,7 @@
 import { primaryArtist, trackKey, type Track } from "../../api/types";
 import { artistGenres } from "../../api/web-taste";
 import { uniqBy } from "../../fmt";
-import type { Insights, Month, Play } from "../taste/insights.svelte";
+import type { Insights, Month } from "../taste/insights.svelte";
 
 export type Shelf = { key: string; tracks: Track[]; detail?: string };
 type Similarity = (a: Track, b: Track) => number | undefined;
@@ -23,9 +23,19 @@ export function monthGenres(month: Month, tags: Insights["tags"]) {
   return [...count].sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, share: value / total }));
 }
 
+/** The first `max` songs that pass. Stops there: the liked songs can be thousands. */
+function firstOf(tracks: Track[], max: number, allowed: (track: Track) => boolean): Track[] {
+  const out: Track[] = [];
+  for (const track of tracks) {
+    if (out.length >= max) break;
+    if (allowed(track)) out.push(track);
+  }
+  return out;
+}
+
 export function buildShelves(
   stats: Insights | null, liked: Track[], recent: Track[], candidates: Track[],
-  popular: Set<string>, allowed: (track: Track) => boolean, similarity: Similarity, history: Play[] | null = null,
+  popular: Set<string>, allowed: (track: Track) => boolean, similarity: Similarity, isLiked: (track: Track) => boolean,
 ): Shelf[] {
   const tags = stats?.tags ?? {};
   const months = stats?.months ?? [];
@@ -35,15 +45,15 @@ export function buildShelves(
     if (picks.length) shelves.push({ key: "shelf." + name, tracks: picks, detail });
   };
   const last = new Set(recent.map(trackKey));
-  const known = new Set([...last, ...liked.map(trackKey)]);
-  const seeds = recent.filter(allowed).slice(0, 4);
-  const favourites = [...seeds, ...liked.filter(allowed).slice(0, 32)];
+  const known = (track: Track) => last.has(trackKey(track)) || isLiked(track);
+  const seeds = firstOf(recent, 4, allowed);
+  const favourites = [...seeds, ...firstOf(liked, 32, allowed)];
   const scene = new Set(favourites.flatMap((t) => genres(t.artist, tags)));
   const artists = new Set(favourites.map(byArtist));
   const near = new Set(seeds.flatMap((t) => genres(t.artist, tags)));
   const related = new Set(seeds.map(byArtist));
   const options = uniqBy(candidates, trackKey)
-    .filter((track) => !known.has(trackKey(track)) && allowed(track))
+    .filter((track) => !known(track) && allowed(track))
     .map((track) => {
       const labels = genres(track.artist, tags);
       const audio = Math.max(0, ...seeds.map((seed) => similarity(seed, track) ?? 0));
@@ -70,12 +80,8 @@ export function buildShelves(
       if (shift.length) { add("shift", shift, name); break; }
     }
   }
-  // Same local hours as the late-night period in Taste. Keep this on device.
-  const night = (history ?? []).filter(({ at }) => {
-    const hour = new Date(at * 1000).getHours();
-    return hour >= 22 || hour < 5;
-  }).sort((a, b) => b.at - a.at);
-  const picks = uniqBy(night.map((play) => play.track).filter(allowed), trackKey).slice(0, 24);
+  // Same local hours as the late-night period in Taste. This stays on the device.
+  const picks = uniqBy((stats?.night ?? []).filter(allowed), trackKey).slice(0, 24);
   if (picks.length) shelves.push({ key: "taste.period.night", tracks: picks });
   return shelves;
 }

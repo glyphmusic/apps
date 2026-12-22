@@ -9,6 +9,7 @@
   import { t } from "../i18n.svelte";
   import { guideState } from "../guides.svelte";
   import { activity } from "../window-activity.svelte";
+  import { setup } from "../settings/account-setup.svelte";
 
   export interface GuideStep {
     selector: string;
@@ -31,7 +32,12 @@
     paused?: boolean;
   } = $props();
 
-  const paused = $derived(parentPaused || app.settingsOpen || app.identifyOpen);
+  // One thing at a time: the guide waits until notices and dialogs are closed.
+  const paused = $derived(
+    parentPaused || app.settingsOpen || app.identifyOpen || app.onboarding || app.splash ||
+    app.uiRefreshOpen || !!app.autoPluginNotice || app.updatePromptOpen || app.changelogOpen ||
+    app.feedbackOpen || app.tastePickerOpen || !!app.confirm || !!app.nameDialog || !!setup.active,
+  );
   let step = $state<number | null>(null);
   let ready = $state(false);
   // Slide the card only when the step changes, not while following a scroll.

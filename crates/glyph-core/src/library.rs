@@ -569,9 +569,7 @@ impl Library {
     pub fn load() -> anyhow::Result<Self> {
         let account_path = crate::account::library_path();
         if account_path.is_some() && crate::account::stored_guest_merge_pending() {
-            let mut guest = Self::load_from(&Self::guest_path())?;
-            guest.load_local_playlists()?;
-            return Ok(guest);
+            return Self::load_with_local(&Self::guest_path());
         }
         let marker = paths::data_dir().join("legacy-library-account.json");
         if let Some(path) = account_path.as_ref().filter(|path| !path.exists() && Self::path().exists() && !marker.exists()) {
@@ -581,12 +579,36 @@ impl Library {
             legacy.save_to(path)?;
             paths::write_json(&marker, &path.display().to_string())?;
         }
-        let mut lib = Self::load_from(&account_path.unwrap_or_else(Self::guest_path))?;
-        lib.load_local_playlists()?;
+        Self::load_with_local(&account_path.unwrap_or_else(Self::guest_path))
+    }
+
+    /// The library at `path` with this device's own playlists. Hashing every
+    /// playlist is the slow part of a start, so it runs once, at the end.
+    fn load_with_local(path: &Path) -> anyhow::Result<Self> {
+        let mut lib = Self::read_from(path)?;
+        lib.read_local_playlists()?;
+        lib.checkpoint_loaded();
         Ok(lib)
     }
 
     pub fn load_from(path: &Path) -> anyhow::Result<Self> {
+        let mut lib = Self::read_from(path)?;
+        lib.checkpoint_loaded();
+        Ok(lib)
+    }
+
+    /// First checkpoint after reading the files. A file with too many old
+    /// playlist versions is written again (smaller) with the next save.
+    fn checkpoint_loaded(&mut self) {
+        let before_versions = self.playlist_versions.len();
+        self.checkpoint_playlists();
+        if self.playlist_versions.len() < before_versions {
+            self.compacted_on_load.0 = true;
+        }
+    }
+
+    /// Reads the files only: the caller has to run `checkpoint_loaded`.
+    fn read_from(path: &Path) -> anyhow::Result<Self> {
         let mut lib = match std::fs::read(path) {
             Ok(bytes) => match serde_json::from_slice::<Library>(&bytes) {
                 Ok(mut lib) => {
@@ -610,11 +632,6 @@ impl Library {
             }
         }
         lib.storage_path.0 = Some(path.to_path_buf());
-        let before_versions = lib.playlist_versions.len();
-        lib.checkpoint_playlists();
-        if lib.playlist_versions.len() < before_versions {
-            lib.compacted_on_load.0 = true;
-        }
         Ok(lib)
     }
 
@@ -630,10 +647,19 @@ impl Library {
     }
 
     pub fn load_local_playlists(&mut self) -> anyhow::Result<()> {
+        if self.read_local_playlists()? {
+            self.checkpoint_playlists();
+        }
+        Ok(())
+    }
+
+    /// Takes over the playlists kept on this device only, without a
+    /// checkpoint. `false` when there is no such file.
+    fn read_local_playlists(&mut self) -> anyhow::Result<bool> {
         let path = paths::data_dir().join("local-playlists.json");
         let local: Vec<Playlist> = match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(e.into()),
         };
         self.playlists.retain(|p| !p.local_only);
@@ -650,8 +676,7 @@ impl Library {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
-        self.checkpoint_playlists();
-        Ok(())
+        Ok(true)
     }
 
     pub fn save_to(&self, path: &Path) -> anyhow::Result<()> {
@@ -2141,6 +2166,10 @@ mod tests {
         lib.push_recent(played.clone());
         lib.record_play(&played);
         lib.record_listen(&played, 1000);
+        // A song skipped early in a mix Glyph made is only in the activity file too.
+        let place = crate::taste::MisfitPlace { place: "mix:weekly".into(), genres: vec![] };
+        lib.taste.record_misfit_skip(&played, 4_000, Some(200_000), &place, 1000);
+        assert_eq!(lib.taste.misfits.len(), 1);
         lib.save_activity_to(&path).unwrap();
         assert!(Library::activity_path_for(&path).exists());
 
@@ -2148,8 +2177,10 @@ mod tests {
         assert!(loaded.is_liked(&liked));
         assert_eq!(loaded.recent_tracks().cloned().collect::<Vec<_>>(), vec![played]);
         assert_eq!(loaded.artist_plays.get("band"), Some(&1));
+        assert_eq!(loaded.taste.misfits, lib.taste.misfits);
 
         loaded.save_to(&path).unwrap();
         assert!(!Library::activity_path_for(&path).exists());
+        assert_eq!(Library::load_from(&path).unwrap().taste.misfits, lib.taste.misfits);
     }
 }

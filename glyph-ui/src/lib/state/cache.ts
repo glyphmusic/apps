@@ -1,5 +1,6 @@
 // Local caches, persisted UI sizing and snapshot retry helpers used by App state.
 import type { Backend } from "../api/backend";
+import { todayDateKey, weekKey } from "../api/web-taste";
 import { primaryArtist, rating as trackRating, trackKey, type HomeFeeds, type Library, type Rating, type Snapshot, type Track } from "../api/types";
 
 export function pruneTrackedKeys(
@@ -119,28 +120,65 @@ export function saveArtistPhotos(snapshot: Record<string, string | null>) {
 }
 
 // ---- Home feeds cache ----
-const HOME_CACHE_KEY = "glyph.home-cache.v1";
+// Only the last account's Home is kept (`handle` "" = signed out). Another
+// account finds a different handle in it and starts with an empty Home.
+const HOME_CACHE_KEY = "glyph.home-cache.v2";
+/** Without mixes, charts and a handle. */
+const OLD_HOME_CACHE_KEY = "glyph.home-cache.v1";
+type HomeCache = HomeFeeds & { handle: string; day: string; week: string };
 
-export function homeCacheLoad(): HomeFeeds | null {
+/** `hidden`: artists hidden by now, in lower case (they can be newer than the stored songs). */
+export function homeCacheLoad(handle: string, hidden: ReadonlySet<string>): HomeFeeds | null {
   try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(HOME_CACHE_KEY) : null;
-    const h = raw ? (JSON.parse(raw) as HomeFeeds) : null;
-    return h && Array.isArray(h.recs) && Array.isArray(h.trending) ? { ...h, new_releases: h.new_releases ?? [] } : null;
+    if (typeof localStorage === "undefined") return null;
+    localStorage.removeItem(OLD_HOME_CACHE_KEY);
+    const raw = localStorage.getItem(HOME_CACHE_KEY);
+    const h = raw ? (JSON.parse(raw) as HomeCache) : null;
+    if (!h || h.handle !== handle || !Array.isArray(h.recs) || !Array.isArray(h.trending)) return null;
+    const songs = (list: Track[] | undefined) => (list ?? []).filter((x) => !hidden.has(primaryArtist(x.artist).trim().toLowerCase()));
+    const day = todayDateKey(), week = weekKey();
+    return {
+      recs: songs(h.recs),
+      trending: songs(h.trending),
+      community_liked: songs(h.community_liked),
+      community_played: songs(h.community_played),
+      community_hot: songs(h.community_hot),
+      chart_stats: h.chart_stats ?? null,
+      new_releases: h.new_releases ?? [],
+      // The mixes of another day keep their id but not their songs: one that
+      // was opened from the cache would change under the user.
+      mixes: (h.mixes ?? [])
+        .filter((m) => (m.kind === "weekly" ? h.week === week : h.day === day))
+        .map((m) => ({ ...m, tracks: songs(m.tracks) }))
+        .filter((m) => m.tracks.length >= 2),
+      loading: false,
+    };
   } catch {
     return null;
   }
 }
 
 let homeCacheTimer: ReturnType<typeof setTimeout> | undefined;
-export function homeCacheSave(snap: HomeFeeds) {
+export function homeCacheSave(snap: HomeFeeds, handle: string) {
   clearTimeout(homeCacheTimer);
+  const day = todayDateKey(), week = weekKey();
   homeCacheTimer = setTimeout(() => {
     try {
       if (typeof localStorage === "undefined") return;
-      localStorage.setItem(
-        HOME_CACHE_KEY,
-        JSON.stringify({ recs: snap.recs.slice(0, 60), trending: snap.trending.slice(0, 60), new_releases: snap.new_releases.slice(0, 40), loading: false }),
-      );
+      // Named fields only: the people suggestions must never end up in here.
+      const cache: HomeCache = {
+        handle, day, week,
+        recs: snap.recs.slice(0, 60),
+        trending: snap.trending.slice(0, 60),
+        community_liked: snap.community_liked?.slice(0, 60),
+        community_played: snap.community_played?.slice(0, 60),
+        community_hot: snap.community_hot?.slice(0, 60),
+        chart_stats: snap.chart_stats ?? null,
+        new_releases: snap.new_releases.slice(0, 40),
+        mixes: snap.mixes,
+        loading: false,
+      };
+      localStorage.setItem(HOME_CACHE_KEY, JSON.stringify(cache));
     } catch { /* ignore */ }
   }, 1000);
 }

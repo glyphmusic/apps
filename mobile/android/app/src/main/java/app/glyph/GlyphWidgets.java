@@ -161,6 +161,10 @@ final class GlyphWidgets {
         if (payloadJson == null || payloadJson.isEmpty()) {
             return;
         }
+        // Most events carry neither part (every song start is one): nothing to parse then.
+        if (!payloadJson.contains("\"liked\"") && !payloadJson.contains("\"playlists\"")) {
+            return;
+        }
         try {
             JSONObject root = new JSONObject(payloadJson);
             JSONObject src = root.optJSONObject("__patch");

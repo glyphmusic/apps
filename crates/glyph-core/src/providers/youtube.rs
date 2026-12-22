@@ -285,6 +285,18 @@ impl YouTube {
         self.key.as_deref().ok_or_else(|| ProviderError::Other("YouTube API key missing".into()).into())
     }
 
+    /// The link alone, for songs that are only checked: the queue asks about
+    /// ten of them, and their audio must not compete with the playing one.
+    pub async fn local_link(&self, video_id: &str) -> Result<PlaybackSource> {
+        let yt = self.local.as_ref().ok_or(ProviderError::Unsupported)?;
+        if let Some(path) = crate::ytdlp::cached_audio(video_id) {
+            let mime = Some(crate::ytdlp::mime_for_path(&path).to_string());
+            return Ok(PlaybackSource::Stream { provider: ProviderId::YouTube, url: path.to_string_lossy().into_owned(), mime });
+        }
+        let audio = yt.resolve(video_id).await?;
+        Ok(PlaybackSource::Stream { provider: ProviderId::YouTube, url: audio.url, mime: audio.mime })
+    }
+
     /// Start from the first HTTP range; fill the complete cache concurrently
     /// so later ranges can use disk before short-lived provider URLs fail.
     pub async fn local_source(&self, video_id: &str) -> Result<PlaybackSource> {

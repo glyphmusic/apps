@@ -22,6 +22,15 @@ type Tile = {
   visible: boolean;
   dirty: boolean;
   accent: number;
+  /** A seek bar: playback moves its value all the time. */
+  seek: boolean;
+  /** Only playback moves the thumb: one frame per pixel, no spring in between. */
+  drift: boolean;
+  /** Value of the last frame. */
+  drawn: number;
+  /** After a jump the spring keeps every frame until then, even while playback goes on. */
+  glideUntil: number;
+  settle?: ReturnType<typeof setTimeout>;
 };
 const tiles = new Set<Tile>();
 const pad = 24;
@@ -65,7 +74,7 @@ async function load() {
     if (!tiles.size) return;
     atlas = document.createElement("canvas");
     renderer = await Widgets.create(atlas);
-    if (tiles.size) schedule();
+    if (tiles.size) for (const tile of tiles) glide(tile);
     else disposeRenderer();
   } catch (error) {
     fallback(error);
@@ -77,6 +86,36 @@ async function load() {
 function schedule(tile?: Tile) {
   if (tile) tile.dirty = true;
   if (renderer && !failed && !frame) frame = requestAnimationFrame(draw);
+}
+
+/** Draw every frame until the spring rests. */
+function glide(tile: Tile) {
+  clearTimeout(tile.settle);
+  tile.settle = undefined;
+  tile.drift = false;
+  tile.glideUntil = performance.now() + 1000;
+  schedule(tile);
+}
+
+/** A new slider value. Playback moves the seek thumb a few pixels per second,
+ *  but in more steps than its spring can finish, which kept WebGPU drawing at
+ *  the full display rate. Draw a frame per pixel instead, about a pixel behind,
+ *  and let the spring rest once the values stop (pause). */
+function follow(tile: Tile, from: number, to: number) {
+  const px = Math.abs(to - from) * tile.width;
+  // Seek, song change, drag, or a redraw for another reason than the value.
+  if (!tile.seek || tile === active?.tile || !px || px > 3) return glide(tile);
+  // A single step (the clock of an unfocused window) has time to finish.
+  const stream = tile.settle !== undefined;
+  clearTimeout(tile.settle);
+  tile.settle = setTimeout(() => {
+    tile.settle = undefined;
+    tile.drift = false;
+    schedule(tile);
+  }, 300);
+  tile.drift = stream && performance.now() >= tile.glideUntil;
+  // draw() caps the pixel ratio at 2 as well.
+  if (!tile.drift || Math.abs(to - tile.drawn) * tile.width * Math.min(devicePixelRatio, 2) >= 1) schedule(tile);
 }
 
 function draw(now: number) {
@@ -137,10 +176,13 @@ function draw(now: number) {
       }
     }
     const moving = renderer.end();
-    if (moving) schedule();
     for (const tile of rows) {
-      tile.dirty = moving;
+      // end() answers for the whole frame. A drifting seek thumb waits for its
+      // next pixel, also while a switch next to it still glides.
+      tile.dirty = moving && !tile.drift;
+      if (tile.dirty) schedule();
       const { node, ctx, width, height, top, control } = tile;
+      if (control.kind === "slider") tile.drawn = control.value;
       const w = Math.round((width + 2 * pad) * dpr);
       const h = Math.round((height + 2 * pad) * dpr);
       if (ctx.canvas.width !== w) ctx.canvas.width = w;
@@ -173,7 +215,7 @@ function measure(tile: Tile) {
     ctx.fillStyle = getComputedStyle(node).getPropertyValue("--accent").trim();
     tile.accent = parseInt(ctx.fillStyle.slice(1), 16);
   }
-  schedule(tile);
+  glide(tile);
 }
 
 export function rustWidget(node: HTMLElement, state: () => Control | false) {
@@ -185,22 +227,26 @@ export function rustWidget(node: HTMLElement, state: () => Control | false) {
     if (!ctx) return;
     canvas.setAttribute("aria-hidden", "true");
     const tile: Tile = { id: ++nextId, node, ctx, width: 0, height: 0, top: 0, visible: false, dirty: true,
-      accent: 0, control: { kind: "toggle", value: false, disabled: true } };
+      // ThinBar marks the bars that only seek on release with this class.
+      accent: 0, seek: !!node.querySelector(".fill.seek"), drift: false, drawn: 0, glideUntil: 0,
+      control: { kind: "toggle", value: false, disabled: true } };
     const resize = new ResizeObserver(() => measure(tile));
     const visibility = new IntersectionObserver(([entry]) => {
       tile.visible = entry.isIntersecting;
       if (tile.visible && tiles.has(tile)) void load();
-      schedule(tile);
+      glide(tile);
     });
     const events = new AbortController();
     const opts = { capture: true, passive: true, signal: events.signal };
     function release() {
       if (active?.tile !== tile) return;
       active = undefined;
-      schedule(tile);
+      glide(tile);
     }
     function detach() {
       release();
+      clearTimeout(tile.settle);
+      tile.settle = undefined;
       resize.disconnect();
       visibility.disconnect();
       if (tiles.delete(tile) && renderer) {
@@ -215,8 +261,10 @@ export function rustWidget(node: HTMLElement, state: () => Control | false) {
     node.addEventListener("pointerdown", e => {
       if (!e.isPrimary || e.button || !node.dataset.rustGlass || ("disabled" in tile.control && tile.control.disabled)) return;
       active = { tile, pointer: e, start: e };
-      schedule(tile);
+      glide(tile);
     }, opts);
+    // Small steps by key or wheel keep the full spring as well.
+    if (tile.seek) for (const type of ["keydown", "wheel"]) node.addEventListener(type, () => glide(tile), opts);
     // Switches can capture the pointer on their enclosing button.
     const owner: HTMLElement = node.closest("button") ?? node;
     owner.addEventListener("pointermove", e => {
@@ -243,7 +291,8 @@ export function rustWidget(node: HTMLElement, state: () => Control | false) {
       }
       if (control.kind === "tabs") void glass.tint;
       void fx.reduce;
-      schedule(tile);
+      if (control.kind === "slider" && previous.kind === "slider") follow(tile, previous.value, control.value);
+      else glide(tile);
     });
     return () => {
       events.abort();

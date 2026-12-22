@@ -123,6 +123,33 @@ struct WarmCacheInner {
 
 type WarmCache = Arc<WarmCacheInner>;
 
+/// One exact track: two uploads of a song share their title and artist, but
+/// must never play for each other.
+fn warm_key(t: &Track) -> String {
+    format!("{}\0{:?}:{}", dedupe::track_key(t), t.source, t.id)
+}
+
+/// Guests never read what was prepared for an account.
+fn guest_key(t: &Track) -> String {
+    format!("{}\0guest", warm_key(t))
+}
+
+/// Keeps a guest's source, unless somebody signed in during the lookup.
+fn keep_guest(inner: &Inner, warm: &WarmCache, t: &Track, r: Option<&Resolved>) {
+    if let Some(r) = r.filter(|_| !inner.signed_in()) {
+        keep_warm(warm, guest_key(t), r);
+    }
+}
+
+impl WarmCacheInner {
+    /// Drops every version of the song.
+    fn forget(&self, t: &Track) {
+        let song = format!("{}\0", dedupe::track_key(t));
+        self.entries.lock().unwrap_or_else(|e| e.into_inner()).retain(|k, _| !k.starts_with(&song));
+        self.changed.notify_waiters();
+    }
+}
+
 type StreamWarmer = Arc<dyn Fn(String) + Send + Sync>;
 static STREAM_WARMER: std::sync::RwLock<Option<StreamWarmer>> = std::sync::RwLock::new(None);
 pub fn set_stream_warmer(warmer: StreamWarmer) { *STREAM_WARMER.write().unwrap() = Some(warmer); }
@@ -296,11 +323,13 @@ async fn cache_stream(http: reqwest::Client, t: Track, url: String, mime: Option
 
 /// How many of the next songs in the queue are prepared ahead of time.
 pub const UPCOMING_WARM: usize = 5;
+/// Of those, how many also load the start of their audio.
+const WARM_AUDIO: usize = 2;
 
 /// How long a source found ahead of time is trusted (stream URLs expire).
 const WARM_TTL: std::time::Duration = std::time::Duration::from_secs(8 * 60);
 
-/// A source found ahead of time for `key` (taken out: used once). While its
+/// A source found ahead of time for `key`. While its
 /// lookup still runs, waits up to 10 s for completion instead of polling or
 /// firing a duplicate resolve.
 async fn take_warm(warm: &WarmCache, key: &str) -> Option<Resolved> {
@@ -315,7 +344,9 @@ async fn take_warm(warm: &WarmCache, key: &str) -> Option<Resolved> {
                     w.remove(key);
                     return None;
                 }
-                Some((_, Some(_))) => return w.remove(key).and_then(|(_, r)| r),
+                // Kept until it expires: next, previous and a replay use it again.
+                // A refused link and another picked version remove it.
+                Some((_, Some(r))) => return Some(r.clone()),
                 Some((_, None)) => {}
             }
         }
@@ -325,12 +356,50 @@ async fn take_warm(warm: &WarmCache, key: &str) -> Option<Resolved> {
     }
 }
 
+/// Remembers where `key` plays from. Previews carry signed URLs that die
+/// fast: not kept.
+fn keep_warm(warm: &WarmCache, key: String, r: &Resolved) {
+    if matches!(r.source, PlaybackSource::Preview { .. }) {
+        return;
+    }
+    {
+        let mut w = warm.entries.lock().unwrap_or_else(|e| e.into_inner());
+        w.retain(|_, (at, _)| at.elapsed() < WARM_TTL);
+        w.insert(key, (std::time::Instant::now(), Some(r.clone())));
+    }
+    warm.changed.notify_waiters();
+}
+
+/// Loads the start of a resolved stream ahead of time. Not under Data Saver;
+/// long tracks (over 10 min) keep only their link, no audio.
+fn warm_audio(inner: &Inner, t: &Track, r: &Resolved) {
+    if inner.config.storage.data_saver || t.duration_ms.is_some_and(|ms| ms > ytdlp::long::LONG_MS) {
+        return;
+    }
+    let PlaybackSource::Stream { url, .. } = &r.source else { return };
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return;
+    }
+    let url = inner.live_server().map(|s| s.audio_quality_url(url, inner.config.audio.quality)).unwrap_or_else(|| url.clone());
+    let warmer = STREAM_WARMER.read().unwrap().clone();
+    if let Some(warmer) = warmer {
+        warmer(url);
+    }
+}
+
 /// Result of the resolver for one track.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resolved {
     pub track: Track,
     pub source: PlaybackSource,
     pub confidence: f32,
+}
+
+impl Resolved {
+    /// Not an older answer from before the user picked another version.
+    fn fits(&self, pinned: Option<&Track>) -> bool {
+        pinned.is_none_or(|p| self.track.source == p.source && self.track.id == p.id)
+    }
 }
 
 /// One line of import progress, e.g. `IMPORT spotify/playlist ██████░░ 98/142`.
@@ -800,8 +869,15 @@ impl Backend {
         // from before sign-out. Explicitly saved files above remain available.
         if self.account().is_none() {
             if connectivity::platform_online() == Some(false) { return Ok(None); }
-            let (inner, track) = (self.cur(), track.clone());
-            return self.spawn(async move { inner.resolve(&track).await }).await?;
+            let pinned = self.cur().resolver.pinned_override(track);
+            let (inner, track, warm) = (self.cur(), track.clone(), self.warm.clone());
+            return self.spawn(async move {
+                let ready = if refresh { None } else { take_warm(&warm, &guest_key(&track)).await }.filter(|r| r.fits(pinned.as_ref()));
+                if ready.is_some() { return Ok(ready); }
+                let r = inner.resolve(&track).await?;
+                keep_guest(&inner, &warm, &track, r.as_ref());
+                Ok::<_, anyhow::Error>(r)
+            }).await?;
         }
         // Spatial audio on and the song has a real multichannel version.
         if let Some(r) = self.spatial_source(track).await {
@@ -826,12 +902,26 @@ impl Backend {
         self.spawn(async move {
             // An in-flight prefetch from before a mode switch must not send
             // a locally selected YouTube track back through the server.
-            let mut r = if refresh || inner.youtube_local() {
+            let mut r = if inner.youtube_local() {
                 inner.resolve(&track).await?
-            } else { match take_warm(&warm, &dedupe::track_key(&track)).await {
-                Some(r) => Some(r),
-                None => inner.resolve(&track).await?,
-            }};
+            } else {
+                let key = warm_key(&track);
+                // A version picked by the user wins over an older answer.
+                let ready = if refresh { None } else { take_warm(&warm, &key).await }
+                    .filter(|r| r.fits(pinned.as_ref()));
+                match ready {
+                    Some(r) => {
+                        // The stream needs a valid session, like a fresh lookup.
+                        inner.media_session().await;
+                        Some(r)
+                    }
+                    None => {
+                        let r = inner.resolve(&track).await?;
+                        if let Some(r) = &r { keep_warm(&warm, key, r); }
+                        r
+                    }
+                }
+            };
             if let (Some(server), Some(resolved)) = (inner.live_server(), r.as_mut()) {
                 if let PlaybackSource::Stream { url, .. } | PlaybackSource::Preview { url, .. } = &mut resolved.source {
                     let effective_q = if inner.config.storage.data_saver {
@@ -867,8 +957,12 @@ impl Backend {
         }
         if self.account().is_none() {
             if connectivity::platform_online() == Some(false) { return Err(anyhow::anyhow!("offline")); }
-            let (inner, track) = (self.cur(), track.clone());
-            return self.spawn(async move { inner.resolve_with_opts(&track, true).await }).await?;
+            let (inner, track, warm) = (self.cur(), track.clone(), self.warm.clone());
+            return self.spawn(async move {
+                let r = inner.resolve_with_opts(&track, true).await?;
+                keep_guest(&inner, &warm, &track, r.as_ref());
+                Ok::<_, anyhow::Error>(r)
+            }).await?;
         }
         let pinned = self.cur().resolver.pinned_override(track);
         let yt_cache = match &pinned {
@@ -888,16 +982,10 @@ impl Backend {
         let (inner, track, warm) = (self.cur(), track.clone(), self.warm.clone());
         self.spawn(async move {
             let r = inner.resolve_with_opts(&track, true).await?;
-            if let Some(res) = &r {
-                if !matches!(res.source, PlaybackSource::Preview { .. }) {
-                    let key = dedupe::track_key(&track);
-                    {
-                        let mut w = warm.entries.lock().unwrap_or_else(|e| e.into_inner());
-                        w.retain(|_, (at, _)| at.elapsed() < WARM_TTL);
-                        w.insert(key, (std::time::Instant::now(), Some(res.clone())));
-                    }
-                    warm.changed.notify_waiters();
-                }
+            // A link found by this device's own extractor is only checked here;
+            // playing it needs the registration a real lookup does.
+            if let Some(res) = r.as_ref().filter(|_| !inner.local_youtube_on()) {
+                keep_warm(&warm, warm_key(&track), res);
             }
             Ok::<_, anyhow::Error>(r)
         })
@@ -990,29 +1078,28 @@ impl Backend {
     fn warm_n(&self, tracks: Vec<Track>, n: usize) {
         if self.account().is_none() { return; }
         let Some(rt) = self.rt.as_ref() else { return };
-        for t in tracks.into_iter().filter(|t| self.local_file(t).is_none()).take(n) {
-            let key = dedupe::track_key(&t);
+        for (i, t) in tracks.into_iter().filter(|t| self.local_file(t).is_none()).take(n).enumerate() {
+            // The audio itself only for the songs most likely to play next.
+            let audio = i < WARM_AUDIO;
+            let key = warm_key(&t);
+            let inner = self.cur();
             {
                 let mut w = self.warm.entries.lock().unwrap_or_else(|e| e.into_inner());
-                if w.get(&key).is_some_and(|(at, _)| at.elapsed() < WARM_TTL) {
-                    continue;
+                match w.get(&key) {
+                    Some((at, found)) if at.elapsed() < WARM_TTL => {
+                        // The queue check found the source but loads no audio.
+                        if let Some(r) = found.as_ref().filter(|_| audio) { warm_audio(&inner, &t, r); }
+                        continue;
+                    }
+                    _ => {}
                 }
                 w.retain(|_, (at, _)| at.elapsed() < WARM_TTL);
                 w.insert(key.clone(), (std::time::Instant::now(), None));
             }
-            let (inner, cache) = (self.cur(), self.warm.clone());
+            let cache = self.warm.clone();
             rt.spawn(async move {
                 let r = inner.resolve(&t).await.ok().flatten();
-                // Long tracks (over 10 min) keep only their link, no audio.
-                if !inner.config.storage.data_saver && !t.duration_ms.is_some_and(|ms| ms > ytdlp::long::LONG_MS) {
-                    if let Some(Resolved { source: PlaybackSource::Stream { url, .. }, .. }) = &r {
-                        if url.starts_with("https://") || url.starts_with("http://") {
-                            let url = inner.live_server().map(|s| s.audio_quality_url(url, inner.config.audio.quality)).unwrap_or_else(|| url.clone());
-                            let warmer = STREAM_WARMER.read().unwrap().clone();
-                            if let Some(warmer) = warmer { warmer(url); }
-                        }
-                    }
-                }
+                if let Some(r) = r.as_ref().filter(|_| audio) { warm_audio(&inner, &t, r); }
                 {
                     let mut w = cache.entries.lock().unwrap_or_else(|e| e.into_inner());
                     match r {
@@ -1040,7 +1127,7 @@ impl Backend {
         if connectivity::platform_online() == Some(false) {
             return false;
         }
-        let key = dedupe::track_key(track);
+        let key = warm_key(track);
         let in_flight = {
             let mut w = self.warm.entries.lock().unwrap_or_else(|e| e.into_inner());
             w.retain(|_, (at, _)| at.elapsed() < WARM_TTL);
@@ -1075,21 +1162,7 @@ impl Backend {
         let ok = self
             .spawn(async move {
                 let r = inner.resolve(&t).await.ok().flatten();
-                // Long tracks (over 10 min) keep only their link, no audio.
-                if !inner.config.storage.data_saver && !t.duration_ms.is_some_and(|ms| ms > ytdlp::long::LONG_MS) {
-                    if let Some(Resolved { source: PlaybackSource::Stream { url, .. }, .. }) = &r {
-                        if url.starts_with("https://") || url.starts_with("http://") {
-                            let url = inner
-                                .live_server()
-                                .map(|s| s.audio_quality_url(url, inner.config.audio.quality))
-                                .unwrap_or_else(|| url.clone());
-                            let warmer = STREAM_WARMER.read().unwrap().clone();
-                            if let Some(warmer) = warmer {
-                                warmer(url);
-                            }
-                        }
-                    }
-                }
+                if let Some(r) = &r { warm_audio(&inner, &t, r); }
                 let ready = r.is_some();
                 {
                     let mut w = cache.entries.lock().unwrap_or_else(|e| e.into_inner());
@@ -1121,7 +1194,7 @@ impl Backend {
     /// that were still resolving when the refusal arrived.
     pub async fn refresh_source(&self, track: &Track, access_refused: bool) -> anyhow::Result<Option<Resolved>> {
         ytdlp::forget_urls();
-        self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(&dedupe::track_key(track));
+        self.warm.forget(track);
         if let Some(server) = self.cur().live_server().cloned() {
             self.spawn(async move { account::renew_media_access(&server, access_refused).await }).await?;
         }
@@ -1226,9 +1299,7 @@ impl Backend {
 
     /// Drops any warm-resolved entry or cached audio stream file for `track`.
     pub fn clear_stream_cache_for(&self, track: &Track) {
-        let key = dedupe::track_key(track);
-        self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
-        self.warm.changed.notify_waiters();
+        self.warm.forget(track);
         let dir = stream_cache_dir();
         let name = stream_cache_name(track);
         for ext in ["mp3", "m4a", "ogg", "flac", "opus", "wav", "aac"] {
@@ -1252,6 +1323,24 @@ impl Backend {
     /// YouTube plays through a local yt-dlp (prefetching is worth it).
     pub fn local_youtube(&self) -> bool {
         self.cur().local_youtube_on()
+    }
+
+    /// Keeps the account's media access from running out (called every minute).
+    pub fn keep_media_access(&self) {
+        let (Some(rt), inner) = (self.rt.as_ref(), self.cur()) else { return };
+        rt.spawn(async move {
+            if let Some(server) = inner.live_server() {
+                account::renew_media_access_early(server).await;
+            }
+        });
+    }
+
+    /// The Glyph server songs stream through now, `None` when they play from
+    /// this device or nobody is signed in.
+    pub fn media_server(&self) -> Option<String> {
+        let inner = self.cur();
+        if !inner.signed_in() || inner.local_youtube_on() { return None; }
+        inner.live_server().map(|s| s.base_url().to_string())
     }
 
     /// Resolves the next songs in the background so they start without

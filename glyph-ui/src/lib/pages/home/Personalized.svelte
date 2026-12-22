@@ -13,12 +13,11 @@
 
   let { recent, candidates, popular }: { recent: Track[]; candidates: Track[]; popular: Track[] } = $props();
   const stats = useInsights(false);
-  const history = useInsights(true);
   const hidden = $derived(new Set((app.library.hidden_artists ?? []).map((a) => a.trim().toLowerCase())));
   const allowed = (track: Track) => app.allowed(track) && !app.isSnoozed(track) && !app.isDislikedTrack(track)
     && !isUnavailable(track) && !splitArtists(track.artist).some((a) => hidden.has(a.toLowerCase()));
   const shelves = $derived(buildShelves(stats.data, app.library.liked, recent, candidates,
-    new Set(popular.map(trackKey)), allowed, audioSimilarity, history.data));
+    new Set(popular.map(trackKey)), allowed, audioSimilarity, (track) => app.isLiked(track)));
   const icons: Record<string, string> = {
     "taste.period.night": "clock", "shelf.continue": "radio", "shelf.repeat": "repeat", "shelf.gems": "sparkles",
     "shelf.shift": "music-2", "shelf.outside": "globe", "shelf.rediscover": "history",
@@ -40,10 +39,12 @@
     } : undefined} more={show}>
     {#if shelves.some(shelf => shelf.detail)}<span class="detail trunc">{active.detail ?? ""}</span>{/if}
     {#key active.key}
-      <HScroll>
-        {#each active.tracks as track, i (trackKey(track))}
-          <SongCard {track} onplay={() => app.play(active.tracks, i)} />
-        {/each}
+      <HScroll total={active.tracks.length}>
+        {#snippet children(n)}
+          {#each active.tracks.slice(0, n) as track, i (trackKey(track))}
+            <SongCard {track} onplay={() => app.play(active.tracks, i)} />
+          {/each}
+        {/snippet}
       </HScroll>
     {/key}
   </HomeSection>

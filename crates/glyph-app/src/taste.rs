@@ -126,7 +126,8 @@ pub fn taste_mixes(core: C) -> Value {
     if !st.config.taste.enabled {
         return json!([]);
     }
-    if st.feeds.mixes.is_empty() {
+    // Home restores the weekly mix early: today's daily mixes can still be missing.
+    if !st.feeds.mixes.iter().any(|m| m.kind != "weekly") {
         let taste = Taste::from_library(&st.library);
         let hide = st.config.audio.hide_explicit;
         let pool: Vec<Track> = st

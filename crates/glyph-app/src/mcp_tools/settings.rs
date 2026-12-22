@@ -902,7 +902,7 @@ mod tests {
         assert_eq!(v["appearance"]["solid_color"], "#aabbcc");
         assert_eq!((v["audio"]["channels"].as_str(), v["audio"]["data_saver"].as_bool()), (Some("spatial"), Some(true)));
         assert_eq!(v["playback"]["pause_for_others"].as_bool(), Some(false));
-        assert_eq!(v["playback"]["media_buttons"], json!(["like"]));
+        assert_eq!(v["playback"]["media_buttons"], json!(["shuffle", "repeat"]));
         assert_eq!(v["player"]["np_lyrics"], false);
         assert_eq!((v["recommendations"]["drift_radio"].as_bool(), v["recommendations"]["suggestions"].as_bool()), (Some(true), Some(false)));
         assert_eq!(v["notifications"]["new_releases"], false);

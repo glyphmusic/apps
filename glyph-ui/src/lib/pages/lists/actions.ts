@@ -135,6 +135,7 @@ export function playingFrom(tracks: Track[]): boolean {
 // ---- downloads (app/downloads.rs) ----
 export const isDownloading = (tr: Track) => trackKey(tr) in app.downloading;
 export function removeDownloads(tracks: Track[]) {
+  app.forgetSaved(tracks);
   for (const tr of tracks) backend().call("download_remove", { track: tr });
   app.toast(tracks.length === 1 ? t("toast.dl_removed_one") : tf("toast.dl_removed", { n: tracks.length }));
 }

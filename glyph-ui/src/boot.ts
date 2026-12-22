@@ -9,7 +9,9 @@ import { installAndroidBack } from "./lib/compact/cstate.svelte";
 import { isTauri } from "./lib/api/backend";
 import { installBrowserKeyBlocker } from "./lib/keys";
 import { installImgFade } from "./lib/img-fade";
+import { loadStartFonts } from "./lib/start-fonts";
 
+loadStartFonts();
 installAndroidBack();
 installImgFade();
 installGlassPress();

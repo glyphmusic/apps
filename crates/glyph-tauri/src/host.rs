@@ -7,6 +7,12 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
+/// Events above this size (bytes of JSON) go to the page as text. Tauri
+/// pastes the payload into a script, and the page reads a text with
+/// `JSON.parse` several times faster than the same data as script source.
+/// `eventPayload` in glyph-ui `api/tauri.ts` takes it out again.
+const JSON_TEXT_FROM: usize = 16 * 1024;
+
 pub struct TauriHost {
     pub app: AppHandle,
 }
@@ -38,7 +44,12 @@ pub fn asset_url(path: &Path) -> String {
 
 impl Host for TauriHost {
     fn emit(&self, event: &str, payload: Value) {
-        if let Err(e) = self.app.emit(event, payload) {
+        let sent = match serde_json::to_string(&payload) {
+            Ok(text) if text.len() > JSON_TEXT_FROM => self.app.emit(event, serde_json::json!({ "__json": text })),
+            Ok(text) => self.app.emit_str(event, text),
+            Err(e) => Err(e.into()),
+        };
+        if let Err(e) = sent {
             tracing::warn!(event, error = %e, "emit failed");
         }
     }

@@ -46,23 +46,29 @@
   /**
    * Fetches and decodes these songs' covers ahead of time (e.g. the next
    * songs of the queue), so a sheet that shows them later has them at once.
-   * Skipped when Data Saver is enabled.
+   * Only the first `high` songs get the large picture Now Playing shows, the
+   * rest the small one of the queue rows. Skipped when Data Saver is enabled.
    */
-  export function warmCovers(tracks: Track[]) {
+  export function warmCovers(tracks: Track[], high = 3) {
     if (app.config?.storage?.data_saver) return;
     const b = backend();
-    for (const t of tracks) {
+    for (const [i, t] of tracks.entries()) {
       const sig = sigOf(t);
-      if (knownHigh.has(sig) || warming.has(sig)) continue;
-      warming.add(sig);
-      const ask = b.coverHigh ? b.coverHigh(t) : b.cover(t);
+      const large = i < high;
+      if (knownHigh.has(sig) || (!large && (knownLow.has(sig) || knownMed.has(sig)))) continue;
+      // One key per size: a song that moves up still gets its large picture.
+      const job = `${large ? "high" : "low"}|${sig}`;
+      if (warming.has(job)) continue;
+      warming.add(job);
+      const known = large ? knownHigh : knownLow;
+      const ask = large ? (b.coverHigh ? b.coverHigh(t) : b.cover(t)) : (b.coverLow ? b.coverLow(t) : b.cover(t));
       void ask.then((u) => {
         if (!u) return;
         const im = new Image();
         im.decoding = "async";
         im.src = u;
-        return im.decode().then(() => { rememberIn(knownHigh, sig, u); markPainted(u); }, () => {});
-      }).catch(() => {}).finally(() => warming.delete(sig));
+        return im.decode().then(() => { rememberIn(known, sig, u); markPainted(u); }, () => {});
+      }).catch(() => {}).finally(() => warming.delete(job));
     }
   }
 </script>
