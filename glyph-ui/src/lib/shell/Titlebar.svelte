@@ -5,6 +5,7 @@
   import { glass, liquid } from "../glass/glass.svelte";
   import { onMount, tick } from "svelte";
   import { fade, scale } from "svelte/transition";
+  import { glassFade } from "../glass/transitions";
   import SearchField from "./SearchField.svelte";
   import ModeSwitch from "../pages/nowplaying/ModeSwitch.svelte";
   import LyricsSource from "../pages/nowplaying/LyricsSource.svelte";
@@ -186,7 +187,7 @@
         data-guide="np-dock"
         use:smoothSize={{ axis: "x", clip: false }}
         onmousedown={(e) => e.stopPropagation()}
-        transition:fade={{ duration: 150 }}
+        transition:glassFade={{ duration: 150 }}
       >
         <ModeSwitch minimal />
         {#if !app.videoMode}
@@ -233,7 +234,7 @@
         bind:this={searchWrap}
         onfocusout={onSearchFocusOut}
         onkeydown={onSearchKey}
-        transition:fade={{ duration: 150 }}
+        transition:glassFade={{ duration: 150 }}
       >
         <SearchField bind:this={search} />
       </div>

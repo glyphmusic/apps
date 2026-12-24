@@ -25,7 +25,7 @@
   // over the page (the UI behind fades out). Menus, dialogs, toasts and
   // tooltips float on top.
   import { onMount, tick, untrack } from "svelte";
-  import { applyGlass, glass, watchGlass } from "./lib/glass/glass.svelte";
+  import { applyGlass, glass, glassActive, watchGlass } from "./lib/glass/glass.svelte";
   import { provideWideMusic } from "./lib/glass/music";
   import "./lib/glass/music.css";
   import { retainPlayer } from "./lib/player-retention.svelte";
@@ -511,7 +511,8 @@
     return {
       duration: 240,
       easing: cubicOut,
-      css: (t: number, u: number) => `width:${t * w}px;min-width:0;margin-${edge}:${-u * gap}px;opacity:${t};overflow:hidden`,
+      // Glass loses its blur below full opacity (glass/transitions.ts).
+      css: (t: number, u: number) => `width:${t * w}px;min-width:0;margin-${edge}:${-u * gap}px;opacity:${glassActive() ? 1 : t};overflow:hidden`,
     };
   }
 
@@ -681,22 +682,9 @@
 {#if restarting.on && !share && !mini}<Lazy load={loadRestarting} />{/if}
 
 <style>
-  /* The apps only play it, nobody sees it: full size, but left of the window. */
-  .embed-away { position: fixed; top: 0; left: -2000px; width: 356px; height: 200px; border: 0; pointer-events: none; }
-  /* The web player's own box (web-player.ts). */
-  :global(.glyph-embed) {
-    position: fixed;
-    right: 16px;
-    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
-    z-index: 80;
-    width: min(356px, calc(100vw - 32px));
-    height: 200px;
-    border: 0;
-    border-radius: 12px;
-    overflow: hidden;
-    background: #000;
-    box-shadow: 0 6px 24px #0005;
-  }
+  /* Embedded players are only heard, never seen: full size, but left of the window.
+     .glyph-embed is the web player's own box (web-player.ts). */
+  .embed-away, :global(.glyph-embed) { position: fixed; top: 0; left: -2000px; width: 356px; height: 200px; border: 0; pointer-events: none; }
   .root { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; transition: opacity .2s ease-out, filter .18s ease-out; }
   .root.resizing .main, .root.resizing .right, .root.resizing :global(nav.sb) { pointer-events: none; }
   /* Blur the background UI directly so WebView2 never drops backdrop-filter after transitions settle. */
@@ -720,6 +708,16 @@
     .root.flip .side { transform: translateX(100%); }
     .barslot { transform: translateY(100%); opacity: 0; }
     .barslot.above { transform: translateY(-100%); }
+  }
+  /* Glass loses its blur below full opacity: the docks only slide, past the gap. */
+  :global(html.liquid-glass) .side, :global(html.liquid-glass) .barslot { opacity: 1; }
+  :global(html.liquid-glass) .root.noSide .side { opacity: 1; transform: translateX(calc(-100% - 2 * var(--gap))); }
+  :global(html.liquid-glass) .root.noSide.flip .side { transform: translateX(calc(100% + 2 * var(--gap))); }
+  :global(html.liquid-glass) .root.fullNp .barslot { opacity: 1; }
+  @starting-style {
+    :global(html.liquid-glass) .side { opacity: 1; transform: translateX(calc(-100% - 2 * var(--gap))); }
+    :global(html.liquid-glass) .root.flip .side { transform: translateX(calc(100% + 2 * var(--gap))); }
+    :global(html.liquid-glass) .barslot { opacity: 1; }
   }
   .root.noSide .body { position: relative; }
   .root.noSide .side { position: absolute; top: 0; bottom: 0; left: var(--gap); z-index: 2; pointer-events: none; }

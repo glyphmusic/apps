@@ -43,6 +43,8 @@ mod adaptive;
 pub mod http;
 pub mod eq;
 pub mod fx;
+#[cfg(windows)]
+pub mod loopback;
 pub mod loudness;
 pub mod pcm;
 pub mod resample;

@@ -4,22 +4,33 @@
   // (Home card, mix page, search row); below 96 px only the mark shows.
   import BrandMark from "./BrandMark.svelte";
   import { drawMixCover, mixBg } from "./mix-cover";
+  import { dropMeasure, measureNext } from "../ui.svelte";
   let { size, hue, id, label = "", radius = 8 }: { size: number; hue: number; id: string; label?: string; radius?: number | string } = $props();
   const k = $derived(size / 176);
   // Names wrap to two lines; a word too wide for the cover ("psychedelic")
   // shrinks the text until it fits, so it is never cut off.
   function fitLabel(el: HTMLElement, _key: unknown) {
-    const run = () => {
-      let f = 1;
-      el.style.setProperty("--fit", "1");
-      while (f > 0.55 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) {
-        f -= 0.05;
+    const over = () => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+    const measure = () => {
+      if (!over()) return;
+      // The width follows the font size, so a wide word needs one step.
+      const wide = Math.floor((el.clientWidth / el.scrollWidth) * 20) / 20;
+      return () => {
+        let f = Math.max(0.55, Math.min(0.95, wide));
         el.style.setProperty("--fit", String(f));
-      }
+        while (f > 0.55 && over()) {
+          f = Math.max(0.55, f - 0.05);
+          el.style.setProperty("--fit", String(f));
+        }
+      };
+    };
+    const run = () => {
+      el.style.removeProperty("--fit");
+      measureNext(measure);
     };
     run();
-    document.fonts?.ready.then(run);
-    return { update: run };
+    if (document.fonts && document.fonts.status !== "loaded") void document.fonts.ready.then(run);
+    return { update: run, destroy: () => dropMeasure(measure) };
   }
   function paint(cv: HTMLCanvasElement, key: { s: number; hue: number; id: string }) {
     drawMixCover(cv, key.s, key.hue, key.id);

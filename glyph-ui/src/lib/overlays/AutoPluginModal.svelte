@@ -1,7 +1,8 @@
 <script lang="ts">
   // One-time modal shown when a plugin (such as a seasonal theme) was installed
   // automatically, telling the user they can keep it or uninstall it anytime.
-  import { fade, scale } from "svelte/transition";
+  import { scale } from "svelte/transition";
+  import { glassFade } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -49,7 +50,7 @@
 <svelte:window onkeydown={onKey} />
 
 {#if notice}
-  <div transition:fade|global={{ duration: 160 }}>
+  <div transition:glassFade|global={{ duration: 160 }}>
     <ModalLayer dim={0.55} blur={16} vis={1} z={85} onbackdrop={keep}>
       <div
         class="card"

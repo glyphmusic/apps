@@ -29,7 +29,7 @@ sample catalogue out of `dist-web/`.
     30-second previews (iTunes, Deezer) play straight from the provider in an
     `<audio>` element.
   - YouTube tracks play through the official YouTube IFrame API
-    (`youtube-nocookie.com`) in a hidden player.
+    (`youtube-nocookie.com`) in a player outside the screen.
   - **Backup through `glyph-server`:** if the browser blocks the hidden
     YouTube player (Safari) or it plays no sound for 15 seconds, the song
     plays from `glyph-server`'s `/v1/audio/youtube/<id>` instead. Once the

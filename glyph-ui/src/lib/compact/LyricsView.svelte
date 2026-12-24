@@ -5,8 +5,8 @@
   // header (chevron, title / artist), the synced lyrics following the song
   // (tap a line to jump there), seek and transport at the bottom. Pull down
   // to close.
-  import { fade } from "svelte/transition";
-  import { untrack } from "svelte";
+  import { scrim } from "../glass/transitions";
+  import { onDestroy, untrack } from "svelte";
   import { activity } from "../window-activity.svelte";
   import { seekSlider } from "../components/slider";
   import ThinBar from "../components/ThinBar.svelte";
@@ -21,14 +21,21 @@
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
   import { accentTile, themeColors } from "../theme";
-  import { animateUi, eatTap, fadeEdges } from "../ui.svelte";
+  import { animateUi, eatTap, fadeEdges, fx } from "../ui.svelte";
   import { cornerPx } from "../corners";
   import { phone, drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
   let pull = $state(0);
   let optsOpen = $state(false);
   let optsPull = $state(0);
   let box: HTMLDivElement | undefined = $state();
-  let userScroll = 0;
+  let manual = $state(false);
+  let resumeTimer = 0;
+  function touched() {
+    manual = true;
+    clearTimeout(resumeTimer);
+    resumeTimer = window.setTimeout(() => { manual = false; }, 3000);
+  }
+  onDestroy(() => clearTimeout(resumeTimer));
   const cur = $derived(app.player.current!);
   const ly = $derived(app.lyrics.lyrics);
   const rtl = $derived(isRtlLyrics(ly?.lines ?? []));
@@ -37,11 +44,18 @@
   $effect(() => { if (!ly || app.lyrics.loading) { optsOpen = false; optsPull = 0; } });
   const lookup = $derived(ly?.synced ? lineLookup(ly.lines, 0) : null);
   const active = $derived(lookup ? lookup(app.position * 1000 + (ly?.offset_ms ?? 0)) : -1);
+  let placed = false;
   $effect(() => {
+    if (!box || app.lyrics.loading || !lookup) { placed = false; return; }
+    if (manual) return;
     const i = active;
-    if (i < 0 || !box || performance.now() - userScroll < 3000) return;
+    if (i < 0) return;
     const el = box.children[i] as HTMLElement | undefined;
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (!el) return;
+    // Only scroll the lyrics, and open on the current line even late in a song.
+    const top = el.offsetTop - (box.clientHeight - el.offsetHeight) / 2;
+    box.scrollTo({ top, behavior: !placed || fx.reduce ? "instant" : "smooth" });
+    placed = true;
   });
   // Word-synced lines: each word fills left to right while it is sung (same
   // sweep as desktop), driven by rAF straight on the spans, no re-render.
@@ -83,7 +97,7 @@
   {#if optsOpen && ly && !app.lyrics.loading}
     <div
       class="bs-dim"
-      transition:fade|global={{ duration: 180 }}
+      transition:scrim|global={{ duration: 180 }}
       onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
       onpointerdown={(e) => { e.stopPropagation(); eatTap(); closeOpts(); }}
       role="presentation"
@@ -113,7 +127,7 @@
       </div>
     </div>
   {/if}
-  <div data-part="lyrics-scroll" data-has-active={active >= 0} class="scroll lines" bind:this={box} use:fadeEdges={{ top: 32, bottom: 32 }} onwheel={() => (userScroll = performance.now())} ontouchmove={() => (userScroll = performance.now())} role="presentation">
+  <div data-part="lyrics-scroll" data-has-active={active >= 0} class="scroll lines" bind:this={box} use:fadeEdges={{ top: 32, bottom: 32 }} onwheel={touched} ontouchmove={touched} role="presentation">
     {#if app.lyrics.loading}
       {#each [0.62, 0.48, 0.7, 0.4, 0.56, 0.66, 0.44] as w}<div class="sk"><Skeleton w="{w * 100}%" h={24} radius={6} /></div>{/each}
     {:else if ly?.lines.length}
@@ -156,7 +170,7 @@
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; padding: 10px 0 6px; display: flex; justify-content: center; }
   .hdl { display: block; width: 36px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
-  .lines { flex: 1; min-height: 0; padding: 12px 20px 40vh; display: flex; flex-direction: column; gap: 14px; }
+  .lines { position: relative; flex: 1; min-height: 0; padding: 12px 20px 40vh; display: flex; flex-direction: column; gap: 14px; }
   .l { font-size: calc(24px * var(--k)); line-height: 1.25; font-weight: 700; color: rgba(255, 255, 255, .45); text-align: left; transition: color .3s; }
   .l.past { color: rgba(255, 255, 255, .7); }
   .l.on { color: #fff; }

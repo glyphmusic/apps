@@ -111,7 +111,7 @@ pub async fn profile(core: C<'_>, handle: String) -> Res<Value> {
 }
 
 /// Fetches a profile picture or banner (by handle + sha256) as a data URL
-/// using the signed-in account's auth, cached on disk and in memory.
+/// with account authorization when signed in, cached on disk and in memory.
 pub async fn profile_image(core: C<'_>, handle: String, sha: String) -> Res<Option<String>> {
     let acc = need_acct(core)?;
     let b = need_backend(&core)?;

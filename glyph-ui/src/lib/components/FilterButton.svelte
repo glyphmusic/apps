@@ -6,7 +6,7 @@
   import Icon from "./Icon.svelte";
   import SwapText from "./SwapText.svelte";
 
-  let { value, options, onpick }: { value: T; options: { value: T; label: string; icon: string }[]; onpick: (v: T) => void } = $props();
+  let { value, options, onpick, title }: { value: T; options: { value: T; label: string; icon: string }[]; onpick: (v: T) => void; title?: string } = $props();
   const label = $derived(options.find((o) => o.value === value)?.label ?? "");
 
   function open(e: MouseEvent) {
@@ -18,7 +18,7 @@
       // The button's middle: ControlMenu finds the button there and opens beside it.
       x: r.left + r.width / 2,
       y: r.top + r.height / 2,
-      title: t("admin.filter.title"),
+      title: title ?? t("admin.filter.title"),
       options: options.map((o) => ({ icon: o.icon, label: o.label, on: o.value === value, run: () => onpick(o.value) })),
     };
   }

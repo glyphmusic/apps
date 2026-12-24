@@ -427,6 +427,12 @@ impl Merger {
         }
         match hit {
             Some(i) => {
+                // "Believer (Lyrics)" is a video name: the catalog knows the song's.
+                let catalog = |t: &Track| t.sources().iter().any(|p| matches!(p, glyph_protocol::ProviderId::Deezer | glyph_protocol::ProviderId::Spotify));
+                if catalog(&t) && !catalog(&self.tracks[i]) {
+                    self.tracks[i].title.clone_from(&t.title);
+                    self.tracks[i].artist.clone_from(&t.artist);
+                }
                 merge_track(&mut self.tracks[i], &t);
                 if let Some(isrc) = self.tracks[i].isrc.as_ref() {
                     self.by_isrc.entry(isrc.to_uppercase()).or_insert(i);

@@ -1,5 +1,6 @@
 import { MediaQuery } from "svelte/reactivity";
 import { fx } from "../ui.svelte";
+import { app } from "../state.svelte";
 import { syncNativeGlass } from "./native";
 import { canRefract, createLens } from "./lens";
 
@@ -44,6 +45,28 @@ export function glassActive() {
   return glass.enabled && !glassPaused();
 }
 
+// Blurring a full-width sheet is the most expensive thing a phone draws here.
+// Phones with little memory, and those that drop frames while sheets slide,
+// get a nearly opaque material without the blur for the rest of the session.
+const SLOW_FRAME_MS = 24;
+const memory = (globalThis.navigator as (Navigator & { deviceMemory?: number }) | undefined)?.deviceMemory;
+const budget = $state({ lite: memory !== undefined && memory <= 4 });
+let slow = 0, steady = 0;
+export function watchSlide(duration: number) {
+  if (budget.lite || steady > 2 || !app.compact || !glassActive()) return;
+  const times: number[] = [];
+  const start = performance.now();
+  requestAnimationFrame(function frame(now) {
+    times.push(now);
+    if (performance.now() - start < duration) return void requestAnimationFrame(frame);
+    // The first frames still mount the sheet. That is not the blur's fault.
+    const gaps = times.slice(3).map((t, i) => t - times[i + 2]).sort((a, b) => a - b);
+    if (gaps.length < 4 || document.hidden) return;
+    if (gaps[gaps.length >> 1] <= SLOW_FRAME_MS) { steady++; slow = 0; }
+    else if (++slow > 1) budget.lite = true;
+  });
+}
+
 // Tauri's mini player is a separate WebView. Keep the two local
 // preferences in sync without changing account or plugin configuration.
 export function watchGlass() {
@@ -60,6 +83,7 @@ export function applyGlass(music: boolean) {
   syncNativeGlass(active);
   root.classList.toggle("liquid-glass", active);
   root.classList.toggle("music-style", music);
+  root.classList.toggle("glass-lite", active && app.compact && budget.lite);
   root.style.setProperty("--glass-blur", `${glass.blur}px`);
   root.style.setProperty("--glass-saturation", String(glass.saturation));
   root.style.setProperty("--glass-tint", String(glass.tint / 100));
@@ -73,7 +97,9 @@ export function applyGlass(music: boolean) {
   } catch {}
 }
 
-// Only the raised thumb needs a lens (widgets/thumb.rs).
+// Only the raised thumb needs a lens (widgets/thumb.rs). On phones the bars
+// and sheets skip it: bending the edge of a moving sheet runs a displacement
+// filter over all of it in every frame, behind a tint that hides the result.
 export function liftThumb(node: HTMLElement, kind: "thumb" | "blob" = "thumb") {
   if (!canRefract || !glassActive()) return;
   const lens = createLens(node, kind);
@@ -88,7 +114,7 @@ export function liquid(node: HTMLElement, kind: "bar" | "panel" | "rail" | "thum
     if (!kind || !glassActive()) return;
     node.dataset.liquid = kind;
     const profile = kind === "thumb" ? "segment" : kind === "panel" ? "panel" : "surface";
-    const lens = canRefract && node.dataset.part !== "settings" ? createLens(node, profile) : null;
+    const lens = canRefract && !app.compact && node.dataset.part !== "settings" ? createLens(node, profile) : null;
     if (lens) $effect(() => lens.setStrength(kind === "thumb" ? glass.refraction * 0.72 : glass.refraction));
     return () => {
       lens?.destroy();

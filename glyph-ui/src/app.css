@@ -383,6 +383,9 @@ img.img-in-flat { animation: img-in .3s ease-out both; }
 :is(button, a, [role="button"]):not([data-part="sidebar"] *):hover [data-icon-hover="spin"] { animation: spin 1.4s linear infinite; }
 :is(button, a, [role="button"]):not([data-part="sidebar"] *):hover [data-icon-hover="turn"] { transform: rotate(90deg); transition: transform .5s cubic-bezier(.33, 1, .68, 1); }
 
+/* compact/Compact.svelte: the unfolding mini player. */
+@property --mini-fold { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --mini-reveal { syntax: "<number>"; inherits: false; initial-value: 1; }
 @property --glyph-scroll-motion { syntax: "<number>"; inherits: false; initial-value: 0; }
 
 /* Before the app has picked (first paint): the device setting, unless "Normal" was picked. */

@@ -6,6 +6,7 @@
   // text, plain buttons); on the phone it is a sheet from the bottom like
   // the share sheet. Escape closes.
   import { fade, scale, slide } from "svelte/transition";
+  import { glassFade, scrim } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
   import Chip from "../components/Chip.svelte";
@@ -199,7 +200,7 @@
 {/snippet}
 
 {#if app.compact}
-  <div class="dim" transition:fade|global={{ duration: 200 }} onpointerdown={() => { eatTap(); close(); }} role="presentation">
+  <div class="dim" transition:scrim|global={{ duration: 200 }} onpointerdown={() => { eatTap(); close(); }} role="presentation">
     <div class="sheet" style:transform="translateY({pull}px)" class:settle={pull === 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }}
       onpointerdown={(e) => e.stopPropagation()} role="dialog" aria-label={t("collab.invite")} tabindex="-1"
       use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
@@ -208,7 +209,7 @@
     </div>
   </div>
 {:else}
-  <div class="layer" transition:fade|global={{ duration: 160 }}>
+  <div class="layer" transition:glassFade|global={{ duration: 160 }}>
     <div class="tdim"></div>
     <div class="bd" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
       <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-label={t("collab.invite")} tabindex="-1">
@@ -220,8 +221,8 @@
 
 <style>
   .layer { position: fixed; inset: 0; z-index: 90; }
-  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .45); pointer-events: none; }
-  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; }
+  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgb(0 0 0 / calc(.45 * var(--rg-enter, 1))); pointer-events: none; }
+  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgb(0 0 0 / calc(.45 * var(--rg-enter, 1))); display: flex; align-items: center; justify-content: center; }
   .panel { width: 420px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--titlebar-h) - 48px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 10px; }
 
   .dim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); }

@@ -3,6 +3,7 @@
 use super::{hidden_artist, now_s, scope_of, Res, C};
 use crate::controller::{Core, SearchCache};
 use futures::StreamExt;
+use glyph_core::taste::SearchQuery;
 use glyph_core::ListKey;
 use glyph_protocol::{SearchEvent, Track};
 use serde_json::{json, Value};
@@ -12,6 +13,8 @@ use std::time::{Duration, Instant};
 
 const SEARCH_SETTLE: Duration = Duration::from_millis(800);
 const SEARCH_PINNED: usize = 3;
+/// A result this much better than a pinned row still goes above it.
+const SEARCH_CLEAR_WIN: f32 = 1.0;
 
 /// Same song from the same source (what the results are deduplicated by).
 fn src_key(t: &Track) -> String {
@@ -22,37 +25,47 @@ impl SearchCache {
     fn clear_results(&mut self) {
         self.tracks.clear();
         self.scores.clear();
+        self.places.clear();
+        self.first_rows.clear();
         self.shown_at = None;
-    }
-
-    /// Rows that keep their place.
-    fn pinned(&self) -> usize {
-        match self.shown_at {
-            Some(at) if at.elapsed() >= SEARCH_SETTLE => SEARCH_PINNED.min(self.tracks.len()),
-            _ => 0,
-        }
     }
 
     /// Inserts `t` (score `sc`) below everything that scores at least as well.
     fn insert_ranked(&mut self, t: Track, sc: f32) {
-        let at = self.scores.iter().position(|&x| x < sc).unwrap_or(self.scores.len()).max(self.pinned());
+        let at = self.scores.iter().position(|&x| x < sc).unwrap_or(self.scores.len());
         self.tracks.insert(at, t);
         self.scores.insert(at, sc);
         self.shown_at.get_or_insert_with(Instant::now);
     }
 
     /// `t` came again (another provider, better data): it replaces its row
-    /// and moves to where its new score puts it (a pinned row stays).
+    /// and moves to where its new score puts it.
     fn replace_ranked(&mut self, t: Track, sc: f32) {
-        let Some(i) = self.tracks.iter().position(|x| x.source == t.source && x.id == t.id) else { return };
-        if i < self.pinned() {
-            self.tracks[i] = t;
-            self.scores[i] = sc;
-            return;
+        if self.remove_track(t.source, &t.id) {
+            self.insert_ranked(t, sc);
         }
-        self.tracks.remove(i);
-        self.scores.remove(i);
-        self.insert_ranked(t, sc);
+    }
+
+    /// Keeps the first rows of `order` where they were on screen: after a
+    /// moment only a clearly better result moves them down.
+    fn hold_first_rows(&mut self, order: &mut Vec<usize>) {
+        if self.shown_at.is_some_and(|at| at.elapsed() >= SEARCH_SETTLE) {
+            // Held rows never pass each other: `next` is below the last one.
+            let mut next = 0usize;
+            for (place, key) in self.first_rows.iter().enumerate() {
+                let Some(from) = order.iter().position(|&i| src_key(&self.tracks[i]) == *key) else { continue };
+                let mut to = place.max(next);
+                while to < from && self.scores[order[to]] >= self.scores[order[from]] + SEARCH_CLEAR_WIN {
+                    to += 1;
+                }
+                if to < from {
+                    let row = order.remove(from);
+                    order.insert(to, row);
+                }
+                next = next.max(to.min(from) + 1);
+            }
+        }
+        self.first_rows = order.iter().take(SEARCH_PINNED).map(|&i| src_key(&self.tracks[i])).collect();
     }
 
     fn remove_track(&mut self, source: glyph_protocol::ProviderId, id: &str) -> bool {
@@ -84,15 +97,18 @@ fn norm_amp(s: &str) -> String {
         .join(" ")
 }
 
-/// Artists in the results, best matches for the query first.
-fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max: usize) -> Vec<Value> {
+/// Artists in the results, best matches for the query first. The artist of
+/// the best song comes before artists that only share a word with the query.
+fn search_artists(tracks: &[&Track], query: &str, lib: &glyph_core::Library, max: usize) -> Vec<Value> {
     let q = norm_amp(&plain_query(query));
     let split_artist = glyph_protocol::taste::split_artist_query(&q).map(|s| norm_amp(&s.artist));
     let mut found: Vec<(String, &Track, usize)> = Vec::new();
     let mut positions = std::collections::HashMap::new();
-    for tr in tracks {
+    let lead = tracks.first().map(|t| glyph_core::dedupe::primary_artist(&t.artist).to_ascii_lowercase());
+    for &tr in tracks {
         let name = glyph_core::dedupe::primary_artist(&tr.artist);
-        if name.is_empty() {
+        // Longer ones are video titles in the wrong field.
+        if name.is_empty() || name.chars().count() > 40 {
             continue;
         }
         let index = *positions.entry(name.to_ascii_lowercase()).or_insert_with(|| {
@@ -120,7 +136,8 @@ fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max:
     };
     // Score each artist once and keep the first appearance as the tie breaker.
     let mut found: Vec<_> = found.into_iter().filter_map(|(name, track, count)| {
-        let relevance = score(&name);
+        let lead = lead.as_deref() == Some(name.to_ascii_lowercase().as_str());
+        let relevance = score(&name).max(if lead { 300 } else { 0 });
         ((relevance > 0 || count >= 3) && !lib.is_hidden(&name))
             .then_some((name, track, relevance + count as i32))
     }).collect();
@@ -130,7 +147,7 @@ fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max:
 
 /// How many top songs (0..=3) should appear above the artist rows because a
 /// song is a stronger or hotter match than the top artist.
-fn lead_tracks_count(tracks: &[Track], scores: &[f32], artists: &[Value], query: &str) -> usize {
+fn lead_tracks_count(tracks: &[&Track], scores: &[f32], artists: &[Value], query: &str) -> usize {
     if tracks.is_empty() || artists.is_empty() {
         return 0;
     }
@@ -143,18 +160,19 @@ fn lead_tracks_count(tracks: &[Track], scores: &[f32], artists: &[Value], query:
         .and_then(|v| v.get("name").and_then(Value::as_str))
         .map(norm_amp)
         .unwrap_or_default();
-    let artist_exact = !top_artist.is_empty() && (top_artist == q || top_artist.starts_with(&q) && q.len() >= 4 && !q.contains(' '));
-    let top = &tracks[0];
+    let search = SearchQuery::new(query);
+    let artist_exact = !top_artist.is_empty()
+        && (search.names_artist(&top_artist) || top_artist.starts_with(&q) && q.len() >= 4 && !q.contains(' '));
+    let top = tracks[0];
     let top_score = scores.first().copied().unwrap_or(0.0);
-    let top_title = norm_amp(&top.title);
-    let title_exact = top_title == q || top_title.starts_with(&format!("{q} (")) || top_title.starts_with(&format!("{q} ["));
+    let title_exact = search.names_title(top);
     let pop = top.popularity.unwrap_or(0);
 
     // Song outranks artists when:
     // 1. Exact song title match (even if an artist shares a similar name, when popular), OR
     // 2. Query isn't an exact artist name and top track is a strong or popular/hot hit.
     let song_wins = (title_exact && (!artist_exact || pop >= 65))
-        || (!artist_exact && (top_score >= 4.2 || (pop >= 72 && top_score >= 2.2)));
+        || (!artist_exact && (top_score >= 4.2 || (pop >= 72 && top_score >= 2.8)));
     if !song_wins {
         return 0;
     }
@@ -173,7 +191,7 @@ fn lead_tracks_count(tracks: &[Track], scores: &[f32], artists: &[Value], query:
 
 /// Query completions taken from the results (titles and artists that
 /// contain what was typed).
-fn search_completions(tracks: &[Track], query: &str, max: usize) -> Vec<String> {
+fn search_completions(tracks: &[&Track], query: &str, max: usize) -> Vec<String> {
     let q = norm_amp(&plain_query(query));
     if q.len() < 2 {
         return Vec::new();
@@ -200,7 +218,11 @@ fn search_completions(tracks: &[Track], query: &str, max: usize) -> Vec<String> 
 
 /// The search as the UI shows it.
 fn results(core: &Core, loading: bool) -> Value {
-    let st = core.st();
+    let mut st = core.st();
+    // Copies of a song appear once, its other versions further down.
+    let plain = plain_query(&st.search.query);
+    let mut shown = SearchQuery::new(&plain).arrange(&st.search.tracks, &st.search.scores);
+    st.search.hold_first_rows(&mut shown.order);
     let c = &st.search;
     // Albums: the songs' albums, grouped.
     let mut albums: Vec<Value> = Vec::new();
@@ -216,13 +238,16 @@ fn results(core: &Core, loading: bool) -> Value {
             "year": Value::Null, "date": Value::Null, "cover_url": t.cover_url,
         }));
     }
-    let artists = search_artists(&c.tracks, &c.query, &st.library, 6);
-    let lead_tracks = lead_tracks_count(&c.tracks, &c.scores, &artists, &c.query);
+    let tracks: Vec<&Track> = shown.order.iter().map(|&i| &c.tracks[i]).collect();
+    let scores: Vec<f32> = shown.order.iter().map(|&i| c.scores[i]).collect();
+    let artists = search_artists(&tracks, &c.query, &st.library, 6);
+    let lead_tracks = lead_tracks_count(&tracks, &scores, &artists, &plain);
     json!({
-        "query": c.query, "tracks": c.tracks,
+        "query": c.query, "tracks": tracks,
+        "top": shown.top,
         "artists": artists,
         "lead_tracks": lead_tracks,
-        "albums": albums, "suggestions": search_completions(&c.tracks, &c.query, 6),
+        "albums": albums, "suggestions": search_completions(&tracks, &c.query, 6),
         "lyric_hits": c.lyric_hits.iter().map(|(t, l)| json!({ "track": t, "line": l })).collect::<Vec<_>>(),
         "mixes": c.mixes,
         "loading": loading, "more": !c.exhausted && c.page < 20 && !c.tracks.is_empty() && !loading,
@@ -531,9 +556,16 @@ fn search_offline(core: &Core, query: &str) {
         .filter(|t| crate::storage::matches(t, &q) && seen.insert(glyph_core::dedupe::track_key(t)))
         .collect();
     let mut st = core.st();
+    let taste = if st.config.taste.enabled {
+        glyph_core::taste::Taste::from_library(&st.library)
+    } else {
+        glyph_core::taste::Taste::default()
+    };
+    let search = SearchQuery::new(&plain_query(query));
     st.search.clear_results();
     for t in found {
-        st.search.push_unranked(t);
+        let sc = search.score(&t, &taste, &[]);
+        st.search.insert_ranked(t, sc);
     }
     st.search.errors.clear();
     st.search.lyric_hits.clear();
@@ -621,6 +653,7 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
             glyph_core::taste::Taste::default()
         }
     };
+    let ranking = SearchQuery::new(&plain);
     // Lines of lyrics also find songs (a separate section, its own request).
     let lq = ops.text.clone();
     if glyph_core::lyricsearch::looks_like_lyrics(&lq) {
@@ -686,13 +719,15 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
                 return Ok(Value::Null);
             }
             match ev {
-                SearchEvent::Results { tracks, .. } => {
+                SearchEvent::Results { provider, tracks } => {
                     let hide = st.config.audio.hide_explicit;
+                    st.search.places.note(provider, &tracks);
                     for t in tracks {
                         if hidden_artist(&st.library, &t.artist)
                             || (t.maybe_explicit() && hide)
                             || !glyph_core::taste::matches_phrases(&t, &phrases)
                             || !ops.matches(&t)
+                            || !ranking.relevant(&t)
                         {
                             // If a later rating upgrade (e.g. lyrics/iTunes) flagged a
                             // previously shown track explicit while hide_explicit is on, drop it.
@@ -701,9 +736,9 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
                             }
                             continue;
                         }
-                        // Ranked by text match, odd versions and the user's
-                        // taste; each song is scored once.
-                        let sc = glyph_core::taste::score(&t, &plain, &taste);
+                        // Ranked by text match, versions, popularity, the
+                        // source's own order and the user's taste.
+                        let sc = ranking.score(&t, &taste, st.search.places.of(&t));
                         if st.search.seen.insert(src_key(&t)) {
                             st.search.insert_ranked(t, sc);
                         } else {
@@ -752,7 +787,9 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
         }
         st.search.loading = false;
         st.search.results_in = true;
-        st.search.tracks.iter().take(2).cloned().collect()
+        // As the page shows them: a copy of the first song is not worth it.
+        let shown = ranking.arrange(&st.search.tracks, &st.search.scores).order;
+        shown.into_iter().take(2).map(|i| st.search.tracks[i].clone()).collect()
     };
     b.warm(top);
     // The theme mix again, now with the search hits that fit, and cached.
@@ -779,6 +816,7 @@ async fn search_page_more(core: &Arc<Core>, query: &str, _hint: usize) -> Res<Va
         (c.seq, c.page, plain_query(query), glyph_core::search_ops::SearchOps::parse(query))
     };
     let (_, phrases) = glyph_core::taste::parse_query(&ops.query());
+    let ranking = SearchQuery::new(&plain);
     let mut stream = b.search_page(&plain, page);
     let mut added = 0usize;
     let deadline = Instant::now() + Duration::from_secs(12);
@@ -797,6 +835,7 @@ async fn search_page_more(core: &Arc<Core>, query: &str, _hint: usize) -> Res<Va
                         || (t.maybe_explicit() && hide)
                         || !glyph_core::taste::matches_phrases(&t, &phrases)
                         || !ops.matches(&t)
+                        || !ranking.relevant(&t)
                     {
                         continue;
                     }

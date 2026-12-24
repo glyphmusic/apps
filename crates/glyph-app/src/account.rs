@@ -577,6 +577,8 @@ fn code(e: &anyhow::Error) -> String {
         Some((404, _)) => "not_found".into(),
         Some((_, "account_full")) => "account_full".into(),
         Some((413, _)) => "too_big".into(),
+        Some((_, "temporarily_blocked")) => "rate_limited".into(),
+        Some((500..=599, _)) => "server_busy".into(),
         Some((_, c))
             if matches!(c, "login_failed" | "device_limit" | "handle_taken" | "handle_invalid" | "handle_reserved" | "handle_cooldown" | "too_many_devices" | "not_found" | "rate_limited") =>
         {
@@ -1690,7 +1692,7 @@ pub async fn account_recovery(core: C<'_>) -> Res<String> {
 
 /// Admin API paths the dashboard may call (`/admin/v1/<path>`).
 fn admin_path_ok(path: &str) -> bool {
-    const ROOTS: &[&str] = &["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "supporters", "badges"];
+    const ROOTS: &[&str] = &["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "grace", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "supporters", "badges"];
     let root = path.split('?').next().unwrap_or("");
     path.len() <= 200
         && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./?=&@%".contains(&b))
@@ -1982,7 +1984,7 @@ mod admin_tests {
 
     #[test]
     fn dashboard_only_reaches_its_own_admin_paths() {
-        for ok in ["me", "stats", "history", "accounts?limit=100&offset=0&q=al", "accounts/alice", "accounts/alice/revoke", "accounts/alice/profile/reset", "bans/remove", "blocks", "blocks/clear", "jams", "limits", "cache/clear"] {
+        for ok in ["me", "stats", "history", "accounts?limit=100&offset=0&q=al", "accounts/alice", "accounts/alice/revoke", "accounts/alice/profile/reset", "bans/remove", "grace", "blocks", "blocks/clear", "jams", "limits", "cache/clear"] {
             assert!(admin_path_ok(ok), "{ok}");
         }
         for bad in ["keys", "update/apply", "login", "accounts/alice/admin/../../keys", "statsx", "", "logs", "companion/update/apply", "http://evil/x"] {

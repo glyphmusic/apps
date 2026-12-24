@@ -49,6 +49,7 @@ const CODES: Record<string, string> = {
   signed_out: "account.signed_out", device_limit: "account.err.device_limit", handle_taken: "account.err.taken",
   handle_invalid: "account.err.invalid", handle_reserved: "account.err.reserved", handle_cooldown: "account.err.cooldown",
   too_many_devices: "account.err.too_many", not_found: "account.err.code", rate_limited: "account.err.slow",
+  temporarily_blocked: "account.err.slow", server_busy: "account.err.busy",
   account_full: "account.storage.full",
 };
 /** The `GX-*` code of an account error (`null`: none known). */
@@ -60,7 +61,11 @@ export function errCode(e: unknown): string | null {
 export function errMessage(e: unknown): string {
   const m = errText(e);
   if (m.includes("account_full")) return t("account.storage.full");
-  return t(CODES[m] ?? "account.err.generic");
+  // The web player rejects with an ApiError, the apps with just the code.
+  const api = e as { code?: unknown; status?: unknown } | null;
+  const code = typeof api?.code === "string" ? api.code : m;
+  const busy = typeof api?.status === "number" && api.status >= 500;
+  return t(CODES[code] ?? (busy ? "account.err.busy" : "account.err.generic"));
 }
 
 export async function loadStatus() {

@@ -2,6 +2,7 @@
   // Flat install sheet (bottom sheet on compact/mobile, modal on desktop) for
   // adding Glyph Web as a standalone PWA / iOS Home Screen pseudo-app.
   import { fade, scale } from "svelte/transition";
+  import { scrim } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -90,7 +91,7 @@
 <div
   class="dim"
   class:modal={!app.compact}
-  transition:fade|global={{ duration: 180 }}
+  transition:scrim|global={{ duration: 180 }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
   onpointerdown={close}
   role="presentation"

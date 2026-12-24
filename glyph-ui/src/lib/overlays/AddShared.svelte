@@ -10,7 +10,8 @@
   // On Android it is also the whole page of the share sheet over another
   // app (share-sheet.svelte.ts): it opens at once while the link is read
   // (`loading`), and Done or closing leaves that app as it was.
-  import { fade, scale } from "svelte/transition";
+  import { scale } from "svelte/transition";
+  import { glassFade, scrim } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
@@ -30,7 +31,7 @@
   import { playingFrom } from "../pages/lists/actions";
   import { createDraftPlaylists } from "../draft-playlists.svelte";
   import { onMount } from "svelte";
-  import { closeShareSheet, commitSharedFiles, retryShare, shareProgress, shareSheetShown } from "../share-sheet.svelte";
+  import { closeShareSheet, commitSharedFiles, identifyShared, retryShare, searchShared, shareProgress, shareSheetShown } from "../share-sheet.svelte";
 
   const empty: PickSongs = { tracks: [] };
   // Kept while the sheet slides out (app.pickSongs is null by then).
@@ -49,7 +50,7 @@
   const compact = $derived(app.compact || !!data.sheet);
   const hasHead = $derived(!data.error && (!!data.loading || !!list || !!first));
   const canRetry = $derived(!!data.sheet && data.errorKind !== "unreadable");
-  const errorTitle = $derived(data.errorKind === "offline" ? t("offline.bar") : t("share_in.failed"));
+  const errorTitle = $derived(data.errorTitle ? data.errorTitle : data.errorKind === "offline" ? t("offline.bar") : t("share_in.failed"));
   const hideForName = $derived(!!(app.nameDialog && compact && !app.nameDialog.rename && !app.nameDialog.eqPreset));
 
   const allLiked = $derived(ready && tracks.every((x) => app.isLiked(x)));
@@ -167,7 +168,7 @@
     {#if data.loading}
       <Skeleton w={compact ? 48 : 44} h={compact ? 48 : 44} radius={6} id="share-head" />
       <div class="ht">
-        <span class="t1 trunc">{data.files ? t("share_in.reading_files") : t("share_in.reading")}</span>
+        <span class="t1 trunc">{data.identifying ? t("identify.lookup") : data.files ? t("share_in.reading_files") : t("share_in.reading")}</span>
         <span class="t2 trunc">{shareProgress.total ? tf("share_in.found", { done: shareProgress.done, total: shareProgress.total }) : data.label ?? ""}</span>
       </div>
     {:else if list}
@@ -187,17 +188,29 @@
       <RoundPlay size={36} playing={here && app.playing} loading={here && app.loading} onclick={play} />
     {/if}
   </div>
+  {#if ready && data.sheet && !data.file && !list && tracks.length === 1}
+    <div class="find">
+      <button onclick={() => searchShared(first)}><Icon name="search" size={16} /><span class="trunc">{t("share_in.search")}</span></button>
+      {#if data.video}<button onclick={identifyShared} aria-label={t("identify.try_shazam")}><Icon name="audio-lines" size={16} /><span>Shazam</span></button>{/if}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet rows()}
-  {#if data.error}
+  {#if data.ask}
+    <div class="err" role="status">
+      <div class="err-t">{t("share_in.video")}</div>
+      <p class="err-b">{t("share_in.video_hint")}</p>
+      {#if data.label}<div class="err-l trunc">{data.label}</div>{/if}
+    </div>
+  {:else if data.error}
     <div class="err" role="alert">
       <div class="err-t">{errorTitle}</div>
-      <p class="err-b">{stripErrorCode(data.error)} <ErrorCode code={extractErrorCode(data.error) ?? ERROR_CODES.GX_IMP_013} compact /></p>
+      <p class="err-b">{stripErrorCode(data.error)} {#if !data.errorTitle}<ErrorCode code={extractErrorCode(data.error) ?? ERROR_CODES.GX_IMP_013} compact />{/if}</p>
       {#if data.label}<div class="err-l trunc">{data.label}</div>{/if}
     </div>
   {:else if data.loading}
-    {#if data.sheet}<div class="bg">{t("share_in.background")}</div>{/if}
+    {#if data.sheet && !data.identifying}<div class="bg">{t("share_in.background")}</div>{/if}
     {#each [0, 1, 2, 3] as i (i)}
       <div class="row sk-row"><Skeleton w={compact ? 40 : 32} h={compact ? 40 : 32} radius={4} id="share-row-{i}" /><Skeleton w="{46 - i * 7}%" h={12} radius={4} id="share-txt-{i}" /></div>
     {/each}
@@ -251,7 +264,7 @@
 {/snippet}
 
 {#if compact}
-  <div class="bs-dim" class:sheet={data.sheet} class:under-name={hideForName} transition:fade|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation">
+  <div class="bs-dim" class:sheet={data.sheet} class:under-name={hideForName} transition:scrim|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation">
     <div class="bs-panel" style:transform="translateY({pull}px)" class:settle={pull === 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
       <div class="bs-grab" use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
         <span class="hdl"></span>
@@ -260,7 +273,13 @@
       </div>
       <div class="bs-list scroll" use:fadeEdges={{ top: 12, bottom: 12, minOverflow: 8 }}>{@render rows()}</div>
       <div class="foot">
-        {#if data.error}
+        {#if data.ask || (data.error && data.video)}
+          <div class="foot-row">
+            {#if data.ask}<button class="act sec" onclick={close}>{t("share_in.close")}</button>
+            {:else}<button class="act sec" onclick={retryShare}>{t("common.retry")}</button>{/if}
+            <button class="act pri" onclick={identifyShared}>{t("identify.try_shazam")}</button>
+          </div>
+        {:else if data.error}
           {#if canRetry}
             <div class="foot-row">
               <button class="act sec" onclick={close}>{t("share_in.close")}</button>
@@ -278,7 +297,7 @@
     </div>
   </div>
 {:else}
-  <div class="layer" transition:fade|global={{ duration: 160 }}>
+  <div class="layer" transition:glassFade|global={{ duration: 160 }}>
     <div class="tdim"></div>
     <div class="bd" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
       <div class="panel" use:smoothSize={{ axis: "y" }} transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" tabindex="-1">
@@ -306,6 +325,10 @@
   .t1 { font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .t2 { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
 
+  .find { display: flex; gap: 8px; padding: 10px 6px 0; }
+  .find button { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border-radius: 10px; background: rgba(255, 255, 255, .08); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: calc(13.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .9); transition: background-color .12s ease-out, transform .14s var(--ease); }
+  .find button:active { background: rgba(255, 255, 255, .14); transform: scale(.98); }
+
   .row { flex: none; width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 8px; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; transition: background-color .12s ease-out, transform .16s var(--ease); }
   .row:hover { background: rgba(255, 255, 255, .07); }
   .row:active { background: rgba(255, 255, 255, .1); transform: scale(.985); }
@@ -330,8 +353,8 @@
 
   /* desktop dialog (NameDialog) */
   .layer { position: fixed; inset: 0; z-index: 90; }
-  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); pointer-events: none; background: rgba(0, 0, 0, .45); }
-  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
+  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); pointer-events: none; background: rgb(0 0 0 / calc(.45 * var(--rg-enter, 1))); }
+  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / calc(.45 * var(--rg-enter, 1))); }
   .panel { width: 380px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--titlebar-h) * 2 - 32px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
   .panel .err { padding: 4px 2px 6px; }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }

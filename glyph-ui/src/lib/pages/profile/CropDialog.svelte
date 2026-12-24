@@ -10,6 +10,7 @@
   // first one mounted (Profile page, or the overlay layer if the lead adds it).
   import { onMount } from "svelte";
   import { fade, fly } from "svelte/transition";
+  import { glassFade } from "../../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import ModalLayer from "../../overlays/ModalLayer.svelte";
   import Button from "../../components/Button.svelte";
@@ -131,7 +132,7 @@
     </div>
   </div>
 {:else if d && crop.host === me}
-  <div transition:fade|global={{ duration: 180 }}>
+  <div transition:glassFade|global={{ duration: 180 }}>
     <ModalLayer dim={0.55} onbackdrop={cancelCrop}>
       <div class="panel" style:width="{sw * fit + pad * 2}px" style:padding="{pad}px" transition:fly|global={{ y: 8, duration: 180, easing: cubicOut }} role="dialog">
         <div class="head">

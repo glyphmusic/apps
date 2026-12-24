@@ -24,8 +24,10 @@
 
   // stacked: the side rail of the sideways phone layout. The song sits on
   // top, like / play / next get their own row below it.
-  let { stacked = false, prepare, fold }: {
+  // asleep: folded away behind the cover button, but ready to unfold.
+  let { stacked = false, asleep = false, prepare, fold }: {
     stacked?: boolean;
+    asleep?: boolean;
     prepare: () => void;
     fold?: (distance: number, close?: boolean) => void;
   } = $props();
@@ -53,7 +55,7 @@
   const prev = $derived(prevTrack(app.queue, app.player.repeat));
   const next = $derived(nextTrack(app.upcoming(1), app.queue, app.player.repeat));
   const progress = () => app.duration ? Math.min(1, app.position / app.duration) : 0;
-  const frac = $derived(phone.npMounted && phone.npOpen ? untrack(progress) : progress());
+  const frac = $derived(asleep || (phone.npMounted && phone.npOpen) ? untrack(progress) : progress());
   const viewPrev = $derived(frozen ? frozen.prev : prev);
   const viewCur = $derived(frozen ? frozen.cur : cur);
   const viewNext = $derived(frozen ? frozen.next : next);
@@ -70,6 +72,7 @@
   $effect(() => {
     if (!useCoverColor) return;
     ensureCoverPalette(cur);
+    if (asleep) return;
     if (prev) ensureCoverPalette(prev);
     if (next) ensureCoverPalette(next);
   });
@@ -176,7 +179,7 @@
       if (cKey !== last.curKey) {
         const prevSnap = last;
         last = snap;
-        const hidden = phone.npMounted;
+        const hidden = asleep || phone.npMounted;
         const dir = !fx.reduce && !dragging && !hidden
           ? inferTrackSlideDir(prevSnap, { curKey: cKey, idx: snap.idx, len: snap.len }, app.recentSkipDir())
           : 0;
@@ -322,19 +325,23 @@
   :global(.liquid-glass) .mini:not(.stacked) .prog { left: 22px; right: 22px; }
   /* Move the artwork with the rounded leading edge. Text and buttons
      keep their resting dimensions while the glass unfolds around them. */
-  :global(.glass-mini.forming) .open { transform: translateX(calc((100cqw - 64px) * var(--fold))); }
+  :global(.glass-mini.forming) .open { transform: translateX(calc((100cqw - 64px) * var(--mini-fold))); }
+  :global(.glass-mini.forming) .mini { --rg-depth-shadow: none !important; }
   :global(.glass-mini.forming) .tx {
     flex: 1;
-    clip-path: inset(0 calc((100cqw - 64px) * var(--fold)) 0 0);
+    clip-path: inset(0 calc((100cqw - 64px) * var(--mini-fold)) 0 0);
   }
-  :global(.glass-mini.forming) .in :global(.cv) { clip-path: inset(0 round calc(14px + 10px * var(--fold))); }
-  :global(.glass-mini.forming) :is(.tx, .acts, .prog) { opacity: var(--reveal); }
+  :global(.glass-mini.forming) .prog { clip-path: inset(0 0 0 calc((100cqw - 64px) * var(--mini-fold))); }
+  :global(.glass-mini.forming) .in :global(.cv) { clip-path: inset(0 round calc(14px + 10px * var(--mini-fold))); }
+  :global(.glass-mini.forming) :is(.tx, .acts, .prog) { opacity: var(--mini-reveal); }
   :global(.glass-mini.forming) :is(.tx, .acts) {
-    transform: translateY(calc(6px * (1 - var(--reveal))));
-    filter: blur(calc(5px * (1 - var(--reveal))));
+    transform: translateY(calc(6px * (1 - var(--mini-reveal))));
   }
+  :global(.glass-mini.forming) :is(.open, .acts) { will-change: transform, opacity; }
   .mini:not(.stacked) { will-change: opacity; }
-  .tint { position: absolute; inset: 0; pointer-events: none; transition: opacity .35s ease-out; }
+  /* That hint turns the blur of the glass off. A transform gives it a layer as well. */
+  :global(.liquid-glass) .mini:not(.stacked) { will-change: transform; }
+  .tint { position: absolute; inset: 0; pointer-events: none; clip-path: inset(var(--rg-inset, 0) round var(--rg-round, 0px)); transition: opacity .35s ease-out; }
   .tint-base, .tint-peek { position: absolute; inset: 0; will-change: opacity; }
   .tint-base.settling, .tint-peek.settling { transition: opacity .22s var(--ease); }
   .tint-base.instant, .tint-peek.instant { transition: none; }

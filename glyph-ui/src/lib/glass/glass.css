@@ -1,20 +1,32 @@
 @import "./squircle.css";
 
+/* A clip-path or an opacity on a surface turns its blur off, and on the material
+   itself a clip-path leaves the blur with square corners. Surfaces that grow
+   open (combo.ts, the mini player on phones) resize the material instead. */
+@property --rg-inset { syntax: "*"; inherits: false; }
+@property --rg-round { syntax: "*"; inherits: false; }
+
 /* Keep the original component fill when the material is off. Only the
    decorative layers filter pixels. The controls retain their hit areas. */
 :root body [data-liquid] {
   --lens: saturate(1);
-  --rg-depth-shadow: 0 6px 16px rgb(0 0 0 / .16);
+  --rg-depth-shadow: 0 6px 16px rgb(0 0 0 / calc(.16 * var(--rg-enter, 1)));
   --face: 22, 22, 26;
   --opacity: var(--glass-tint);
   --blur: var(--glass-blur);
   isolation: isolate;
   background: transparent;
+  /* The material replaces the outline, shadow and blur of the flat look.
+     The depth shadow sits on the host, which may clip its content. */
+  border-color: transparent;
+  box-shadow: var(--rg-depth-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 :root body [data-liquid="panel"] {
   --opacity: calc(.54 + .46 * var(--glass-tint));
   --blur: calc(6px + var(--glass-blur));
-  --rg-depth-shadow: 0 14px 34px rgb(0 0 0 / .26);
+  --rg-depth-shadow: 0 14px 34px rgb(0 0 0 / calc(.26 * var(--rg-enter, 1)));
 }
 /* The playing track must stay readable above scrolling cover art. */
 :root body [data-liquid]:is([data-part="mini-bar"], [data-part="player-bar"], [data-part="mini-player"]) {
@@ -36,13 +48,31 @@
     rgba(var(--face), var(--opacity));
   -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--blur)) saturate(var(--glass-saturation)) var(--lens);
-  box-shadow: var(--rg-edge), var(--rg-depth-shadow);
+  box-shadow: var(--rg-edge);
+  opacity: var(--rg-enter, 1);
 }
+:root body [data-liquid]:is(.list, [data-part="mini-bar"])::before {
+  --rg-inset: inherit;
+  --rg-round: inherit;
+  inset: var(--rg-inset, 0);
+  border-radius: var(--rg-round, inherit);
+}
+/* These keep their border width for the layout. Without this the page shows
+   through unblurred in a thin ring around the glass. */
+:root body [data-liquid]:is([data-part="search-field"], .pop)::before { inset: -1px; }
+/* transitions.ts: an ancestor below full opacity would turn the blur off, so
+   the content fades next to the material. No specificity, so a filter of the
+   content itself wins. */
+:where(html.liquid-glass [data-liquid] > :not([data-liquid])) { filter: var(--rg-fade, none); }
+:where(html.liquid-glass .layer > .backdrop > :not([data-liquid])) { opacity: var(--rg-enter, 1); }
 :root body [data-liquid][data-part="sidebar"]:not(.horizontal) {
   height: calc(100% - var(--gap));
   padding-bottom: 12px;
 }
-[data-liquid][data-part="now-playing-toolbar"] { backdrop-filter: none; }
+/* Dimming the toolbar until hover would cost it the blur as well. */
+:root body [data-liquid][data-part="now-playing-toolbar"] { opacity: 1; border-radius: 99px; }
+:root body [data-liquid][data-part="now-playing-toolbar"]:is(:hover, :focus-within) { background: transparent; }
+:root body [data-liquid] > svg.arrow { display: none; }
 [data-liquid]:is(.qp, [data-part="now-playing-toolbar"], .fly-box, .list, .sub-box, section.p, .ap) { position: relative; }
 :root body [data-liquid][data-part="tab-bar"] { position: relative; border-radius: 28px; }
 :root body [data-liquid][data-part="sidebar"] .it.on {
@@ -55,7 +85,7 @@
   --opacity: calc(.62 + .38 * var(--glass-tint));
   --blur: calc(6px + var(--glass-blur));
 }
-:root body [data-liquid][data-part="search-field"]:is(:hover, .focused) { background: rgb(255 255 255 / .05); }
+:root body [data-liquid][data-part="search-field"]:is(:hover, .focused) { background: rgb(255 255 255 / .05); border-color: transparent; box-shadow: var(--rg-depth-shadow); }
 /* App.svelte already blurs the entire scene under the settings panel. */
 :root body [data-liquid][data-part="settings"]::before {
   background: rgb(13 13 16 / calc(.64 + .36 * var(--glass-tint)));

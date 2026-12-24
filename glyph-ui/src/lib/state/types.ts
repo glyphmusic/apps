@@ -130,4 +130,12 @@ export type PickSongs = {
   label?: string;
   error?: string;
   errorKind?: "offline" | "unreadable" | "unavailable";
+  /** Title of the error, when it is not about adding the songs. */
+  errorTitle?: string;
+  /** Share sheet: a video whose song can be identified from its sound. */
+  video?: string;
+  /** That video has no song by its address: ask whether to identify it. */
+  ask?: boolean;
+  /** `loading` means the song is being identified. */
+  identifying?: boolean;
 };

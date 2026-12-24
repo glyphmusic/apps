@@ -318,7 +318,7 @@ once.
 | PUT | `/v1/profile/recent {tracks}` (kept only while show_recent is on) | access token |
 | GET | `/v1/profiles/{handle}`, `.../playlists/{id}`, `.../images/{sha256}` | access token |
 
-Rate limits use the existing limiter: 10 login starts / 10 min per install id,
+Rate limits use the existing limiter: 30 login starts / 10 min per IP,
 handle checks 30 / min. Errors use the existing `ApiError` with codes such as
 `handle_taken`, `device_limit`, `unauthorized`, `reauth`.
 

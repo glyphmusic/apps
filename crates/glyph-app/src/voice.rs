@@ -302,6 +302,7 @@ fn shuffle_on(core: &Core) -> bool {
 }
 
 fn not_found(core: &Core, what: &str) {
+    crate::car::notice(core, crate::i18n::tr(core, "toast.voice_not_found").replace("{q}", what));
     core.toast_vars("toast.voice_not_found", json!({ "q": what }), "info");
 }
 
@@ -446,7 +447,8 @@ async fn run(core: &Arc<Core>, ask: Ask) {
 
 /// The best hit for `words`; when the words are an artist's name, their songs.
 async fn play_best(core: &Arc<Core>, words: &str) {
-    let hits = crate::mcp_tools::search(core, words, 40).await;
+    // Whoever asked by voice waits for the music: no waiting for the slowest source.
+    let hits = crate::mcp_tools::search_settled(core, words, 40, Some(Duration::from_millis(1500))).await;
     let hits = match split_by(&lower(words)) {
         // "Lose Yourself von Eminem": once more without the "von".
         Some((what, who)) if hits.is_empty() => crate::mcp_tools::search(core, &format!("{what} {who}"), 40).await,

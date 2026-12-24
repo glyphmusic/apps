@@ -1,3 +1,34 @@
+## 0.21.1 - 2026-12-24
+
+- Signing in is more reliable. When the server is busy or the connection drops for a moment, Glyph tries again by itself, and a sign-in you finished in the browser is no longer lost on the way back to the app. If it still does not work, Glyph says whether the server is busy, there were too many tries or the password is wrong.
+- Profiles with "Public profile" on can now be opened without signing in, with the playlists, recently played songs and top songs you show there. To limit yours to signed-in listeners, turn "Public profile" off in your profile settings.
+- Android Auto: Glyph is in the car, built like the phone app. Home shows recently played songs, your mixes, new releases and recommendations, Library your playlists, albums and downloads. Lists open with their songs, and there is search, the queue, like, shuffle and repeat. As Glyph does not come from the Play Store, turn on "Unknown sources" in Android Auto's developer settings once.
+- Android: the app icon fills its whole shape. Before, launchers and cars showed it small on a white circle.
+- Android: the Playlists widget shows the pictures you chose for your playlists.
+- Android: the song's cover no longer stays missing in the media player and on the lock screen after Glyph was started in the background.
+- Android: a song shared to Glyph has a button that searches for it in the app. If the link is not a song (TikTok, Instagram) or the video plays something else, Glyph can identify the song in it with Shazam and offers it for playing and adding. A song name shared as text now opens the search instead of doing nothing.
+- Search puts the song you mean first. Known songs come before covers and uploads with the same name, "feat." and remaster notes in a title no longer count against it, and searches like "humble kendrick", "dont stop me now" or "pink" (P!nk) find the right artist. Radio edits, remixes, live versions and covers move below the original unless you search for them, and the same recording from several albums appears once.
+- A new search shows only the best matches: the songs that fill the screen, the artist and a row of albums. "Show all" opens the full list with the filters for songs, albums, artists and playlists.
+- Search no longer lists podcasts and radio plays from the Internet Archive that have nothing to do with the search, and suggests only a few completions. Searching for an artist suggests their songs.
+- In the web player, more search results load below the list without moving the songs above.
+- In narrow windows the cover and the buttons in the player bar keep the same distance to every edge, and the buttons no longer overlap the controls in the middle.
+- Identify music: without r-dlp or yt-dlp, YouTube links use your Glyph server when you are signed in. TikTok and Instagram links also try yt-dlp when you have it. On Windows, system audio is recorded directly, without choosing a screen first.
+- Identify music: comparing with songs on this device checks several songs at once and stops at a clear match. When nothing is found, the result has its own view with a button to search the same recording with Shazam. Glyph also says when no sound arrived.
+- The server dashboard for admins has a new look and is easier to use. The overview is a few large cards: accounts over time, who is active, how many people are still there after a day, a week and a month, space, people and whether anything needs attention, with the state of every source behind it. Settings are one row per topic that says what is set now. Limits, bans and badges have their own pages instead of sitting below the list of people, and that list can be sorted and shows how many people each filter finds.
+- Admins can do more without the command line: ban for a set time with a note, choose whether addresses and devices are included and see beforehand what a ban covers, ban a single device or an address, lift the automatic limits for testers for a while (needs a server with `glyph grace`), and set the default number of devices. Settings show the allowed range before you save. For what only the server owner may do, the dashboard has the command ready to copy.
+- Songs no longer get louder or quieter in the middle when the equalizer or bass boost is on and volume normalization is off.
+- The web player no longer shows the YouTube player on top of the page. It plays outside the screen, as in the apps.
+- Liquid Glass: menus, popovers, sheets and dialogs are blurred from the first frame. Before, the page behind them stayed sharp until they had opened and then jumped to glass. The sidebar, the player bar and the toolbar in Now Playing keep their blur too, and that toolbar no longer turns black under the pointer.
+- Liquid Glass: tabs and segmented controls use your accent color, font, text size and icons. The title bar, the library view switch, genre chips and other buttons that still had the old square look match the rest.
+- Liquid Glass: the row with the output device, effects, share and queue in the mobile player no longer sits in a gray bar.
+- Liquid Glass: switches and sliders lift into a clear lens and follow the pointer on the first press. Before, that only worked when they already had the focus.
+- Liquid Glass: sliders and switches no longer disappear after standby, a graphics driver update or a graphics reset. They also take on a new accent color right away.
+- Liquid Glass: the unfolded mini player on phones blurs the page behind it, also while it unfolds. So do dropdown lists and tooltips. The glass bends evenly along round buttons and bars, the search field and popovers have no bright outline on light covers, and the phone menu is round only on its free side.
+- With the Apple Music style, menus and dialogs use the same color and font as the rest of the app.
+- Liquid Glass needs far less graphics power, above all on phones. Hidden buttons on cards no longer blur what is behind them, so scrolling Home draws about a third of the layers. Phones no longer load the 4 MB graphics module for sliders and switches, and unfolding the mini player restyles only the parts that move.
+- Phones with little memory, or that drop frames while a menu slides in, get a denser glass without blur for that session.
+- Switching to Home on a phone interrupts itself about half as often to measure the page, and covers of mixes and lists are drawn once instead of on every visit.
+
 ## 0.21.0 - 2026-12-22
 
 - Windows can reload the affected window if its renderer crashes during playback. Glyph also lets WebView2 manage its JavaScript heap while keeping the desktop RAM budget ([#113](https://github.com/glyphmusic/apps/issues/113)).

@@ -28,6 +28,9 @@ const accounts = demoAccountHandles.map((handle, i) => ({
   banner: i % 3 === 0 ? demoSha("bb", i) : null as string | null,
 }));
 
+// Some people try it and leave: who stays is then not simply everybody.
+for (const [i, after] of [[1, 0.4], [5, 9], [7, 3], [10, 5]]) accounts[i].last_seen = Math.floor(accounts[i].created_at + after * DAY);
+
 const days = Array.from({ length: 29 }, (_, i) => {
   const d = new Date(Date.now() - (29 - i) * DAY).toISOString().slice(0, 10);
   const n = 4 + Math.round(i * 0.3);
@@ -64,11 +67,15 @@ let limits = {
 const releases = ["0.12.12", "0.12.11", "0.12.10", "0.12.9", "0.12.8", "0.12.7", "0.12.6", "0.12.5", "0.12.4", "0.12.0"].map((version, i) => ({
   version, prerelease: version !== "0.12.10" && version !== "0.12.0", published_at: new Date(Date.now() - (i * 2 + 0.5) * DAY).toISOString(),
 }));
-let bans = [{ id: "b1", kind: "account", value: "u_9", label: "@rio", reason: null, created_at: Date.now() - 3 * DAY, expires_at: Date.now() + 4 * DAY }];
+type DemoBan = { id: string; kind: string; value: string; label?: string | null; reason?: string | null; created_at: number; expires_at?: number | null; origin?: string | null };
+let bans: DemoBan[] = [{ id: "b1", kind: "account", value: "u_9", label: "@rio", reason: null, created_at: Date.now() - 3 * DAY, expires_at: Date.now() + 4 * DAY }];
 let blocks = [
   { id: "blk_1", reason: "abuse_block", kind: "account", label: "@theo (IP)", handle: "theo", user_id: "u_3", scope: "api", created_at: Date.now() - 3 * 60_000, expires_at: Date.now() + 12 * 60_000, hits: 14, clearable: true },
   { id: "blk_2", reason: "rate_limited", kind: "ip", label: "IP 4a8f12c9", handle: null as string | null, user_id: null as string | null, scope: "media", created_at: Date.now() - 15_000, expires_at: Date.now() + 45_000, hits: 3, clearable: false },
 ];
+type DemoGrace = { id: string; kind: "account" | "ip"; value: string; label?: string; note?: string | null; created_at: number; expires_at: number };
+let graces: DemoGrace[] = [{ id: "g1", kind: "account", value: "u_2", label: "@lena", note: "Tester", created_at: Date.now() - DAY, expires_at: Date.now() + 5 * 3_600_000 }];
+let deviceDefault = 5;
 const jams = [{ created_at: Date.now() - 12 * 60_000 }, { created_at: Date.now() - 95 * 60_000 }];
 
 function account(handle: string) {
@@ -77,6 +84,8 @@ function account(handle: string) {
   return {
     ...a,
     used_bytes: a.sync_bytes,
+    followers: 14,
+    following: 9,
     devices: Array.from({ length: a.devices }, (_, i) => ({
       id: `d_${a.id}_${i}`,
       name: ["Pixel 8", "Desktop", "MacBook"][i] ?? "Phone",
@@ -117,18 +126,67 @@ const call: DemoHandler = (_ctx, a) => {
   if (root === "app-releases") return { releases };
   if (root === "bans") {
     if (a.method === "POST") {
-      const handle = String((a.body as { value?: string })?.value ?? "");
-      const acc = accounts.find((x) => x.handle === handle);
-      if (acc) { acc.banned = true; bans = [...bans, { id: `b${bans.length + 2}`, kind: "account", value: acc.id, label: `@${handle}`, reason: null, created_at: Date.now(), expires_at: null as unknown as number }]; }
+      const b = a.body as { target: string; value: string; device?: string; reason?: string | null; days?: number | null; ip?: boolean; hardware?: boolean; dry_run?: boolean };
+      const acc = accounts.find((x) => x.handle === b.value);
+      const base = { reason: b.reason ?? null, created_at: Date.now(), expires_at: b.days ? Date.now() + b.days * DAY : null };
+      const add = (kind: string, value: string, label: string | null) => ({ id: `b_${kind}_${value}`, kind, value, label, origin: acc && kind !== "account" ? acc.id : null, ...base });
+      const wanted: DemoBan[] = [];
+      if (b.target === "ip") wanted.push(add("ip", b.value, null));
+      else if (acc && b.target === "device") wanted.push(add("device", String(b.device), `@${acc.handle} / Desktop`));
+      else if (acc) {
+        wanted.push(add("account", acc.id, `@${acc.handle}`));
+        for (let i = 0; i < acc.devices; i++) {
+          if (b.ip !== false) wanted.push(add("ip_hash", `${acc.id}_ip${i}`, `@${acc.handle} / ${i}`));
+          if (b.hardware !== false) wanted.push(add("hardware", `${acc.id}_hw${i}`, `@${acc.handle} / ${i}`));
+        }
+      }
+      const changed = wanted.filter((w) => !bans.some((x) => x.kind === w.kind && x.value === w.value));
+      if (b.dry_run) return { bans, changed, dry_run: true };
+      bans = [...bans, ...changed];
+      if (acc) { if (b.target === "account") { acc.banned = true; acc.devices = 0; } else acc.devices = Math.max(0, acc.devices - 1); }
+      return { bans, changed, dry_run: false };
     }
     return { bans, changed: [], dry_run: false };
   }
   if (root === "bans/remove") {
     const target = String((a.body as { target?: string })?.target ?? "");
     const acc = accounts.find((x) => x.handle === target || x.id === target);
-    bans = bans.filter((b) => b.id !== target && b.label !== `@${target}` && b.value !== acc?.id);
+    bans = bans.filter((b) => b.id !== target && b.label !== `@${target}` && (!acc || (b.value !== acc.id && b.origin !== acc.id)));
     if (acc) acc.banned = false; else accounts.forEach((x) => { if (!bans.some((b) => b.value === x.id)) x.banned = false; });
     return { bans, changed: [], dry_run: false };
+  }
+  if (root === "status") {
+    const src = (id: string, name: string, needs_key: boolean, enabled = true, skipped = false) => ({ id, name, needs_key, enabled, skipped });
+    return {
+      server_version: "0.19.1", protocol_version: 1, platform: "worker", uptime_s: null, limits,
+      providers: [src("youtube", "YouTube", true), src("spotify", "Spotify", true, true, true), src("soundcloud", "SoundCloud", true, false), src("deezer", "Deezer", false), src("audius", "Audius", false)],
+      capabilities: { set_keys: true, set_limits: true, cache_clear: true, logs: true, update: true },
+    };
+  }
+  if (root === "companion/status") {
+    const tool = { available: true, version: "2026.12.10", configured: true };
+    return { version: "0.19.1", target: "linux-x64", enabled: limits.companion_enabled, ready: true, r_dlp: tool, yt_dlp: tool, ffmpeg: tool };
+  }
+  if (root === "account-defaults") {
+    if (a.method === "PUT") {
+      deviceDefault = Number((a.body as { device_limit?: number })?.device_limit) || deviceDefault;
+      for (const x of accounts) if (x.device_limit_set == null) x.device_limit = deviceDefault;
+    }
+    return { device_limit: deviceDefault };
+  }
+  if (root === "grace") {
+    if (a.method === "POST") {
+      const b = a.body as { target: string; value: string; minutes: number; note?: string | null };
+      const acc = accounts.find((x) => x.handle === b.value);
+      if (b.target === "account" && !acc) throw new Error("not_found");
+      const value = acc?.id ?? (b.target === "me" ? "203.0.113.7" : b.value);
+      graces = [...graces.filter((g) => g.value !== value), { id: `g_${value}`, kind: acc ? "account" : "ip", value, label: acc ? `@${acc.handle}` : undefined, note: b.note, created_at: Date.now(), expires_at: Date.now() + b.minutes * 60_000 }];
+    }
+    return { graces, changed: [], dry_run: false };
+  }
+  if (root === "grace/remove") {
+    graces = graces.filter((g) => g.id !== (a.body as { target?: string })?.target);
+    return { graces, changed: [], dry_run: false };
   }
   if (root === "blocks") return { blocks: blocks.filter((b) => b.expires_at > Date.now()) };
   if (root === "blocks/clear") {
@@ -173,7 +231,7 @@ const call: DemoHandler = (_ctx, a) => {
       const dev = (a.body as { device?: string } | undefined)?.device;
       acc.devices = dev ? Math.max(0, acc.devices - 1) : 0;
     }
-    else if (acc && a.method === "PUT") { const n = (a.body as { device_limit?: number | null })?.device_limit; acc.device_limit_set = n ?? null; acc.device_limit = n ?? 5; }
+    else if (acc && a.method === "PUT") { const n = (a.body as { device_limit?: number | null })?.device_limit; acc.device_limit_set = n ?? null; acc.device_limit = n ?? deviceDefault; }
     return account(handle);
   }
   throw new Error("not_found");

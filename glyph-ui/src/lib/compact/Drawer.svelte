@@ -5,7 +5,7 @@
   // 360), surface hsla(0 0 7%); profile row (52 px picture, @handle 19 bold),
   // a rule, then Stats, Recently played, Downloads, Transfer music, Settings.
   // Tap outside or swipe left closes it.
-  import { fade } from "svelte/transition";
+  import { scrim } from "../glass/transitions";
   import Icon from "../components/Icon.svelte";
   import Avatar from "./Avatar.svelte";
   import { app } from "../state.svelte";
@@ -58,7 +58,7 @@
   ]);
 </script>
 
-<div class="back" transition:fade|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation"
+<div class="back" transition:scrim|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation"
   use:drag={{ axis: "x", move: (dx) => (sx = right ? Math.max(0, dx) : Math.min(0, dx)), end: (dx, _dy, vx) => { if (shouldClose(dx * dir, vx * dir)) { close(); return; } sx = 0; } }}>
   <div data-part="mobile-drawer" use:liquid={"panel"} class="panel" class:right class:dragging={sx !== 0} style:transform="translateX({sx}px)" in:sheetIn|global={{ axis: "x", dir, duration: 300 }} out:sheetOut|global={{ axis: "x", dir, duration: 200 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
     <button data-part="drawer-profile" class="prof" onclick={() => go(() => (app.account ? app.openProfilePage(app.account.handle) : app.openSettings("account")))}>

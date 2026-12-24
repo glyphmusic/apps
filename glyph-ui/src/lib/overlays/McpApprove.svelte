@@ -5,7 +5,8 @@
   // sheet on phones (same build as FeedbackModal). Tapping outside or pulling
   // the sheet down does not decline; the request stays until answered, or
   // until it is answered on another device or expires (then it closes here).
-  import { fade, scale } from "svelte/transition";
+  import { scale } from "svelte/transition";
+  import { glassFade, scrim } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -57,13 +58,13 @@
 
 {#if a}
   {#if compact}
-    <div class="bs-dim" transition:fade|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} role="presentation">
+    <div class="bs-dim" transition:scrim|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} role="presentation">
       <div class="bs-panel" style:transform="translateY({pull}px)" class:settle={pull === 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} role="alertdialog" aria-modal="true" tabindex="-1">
         {@render sheet(a)}
       </div>
     </div>
   {:else}
-    <div class="layer" transition:fade|global={{ duration: 160 }}>
+    <div class="layer" transition:glassFade|global={{ duration: 160 }}>
       <div class="tdim"></div>
       <div class="bd">
         <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="alertdialog" tabindex="-1">
@@ -76,8 +77,8 @@
 
 <style>
   .layer { position: fixed; inset: 0; z-index: 92; }
-  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .55); pointer-events: none; }
-  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
+  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgb(0 0 0 / calc(.55 * var(--rg-enter, 1))); pointer-events: none; }
+  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgb(0 0 0 / calc(.55 * var(--rg-enter, 1))); display: flex; align-items: center; justify-content: center; }
   .panel { width: 460px; max-width: calc(100vw - 32px); padding: 24px; border-radius: 12px; background: #171717; display: flex; flex-direction: column; gap: 18px; }
 
   /* phone sheet (AddShared bs-*) */

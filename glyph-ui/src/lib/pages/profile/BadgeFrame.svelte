@@ -6,6 +6,7 @@
   // 512 x 512 overlay.
   import { onMount } from "svelte";
   import { fade, fly } from "svelte/transition";
+  import { glassFade } from "../../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import ModalLayer from "../../overlays/ModalLayer.svelte";
   import Button from "../../components/Button.svelte";
@@ -135,7 +136,7 @@
     </div>
   </div>
 {:else}
-  <div transition:fade={{ duration: 180 }}>
+  <div transition:glassFade={{ duration: 180 }}>
     <ModalLayer dim={0.55} onbackdrop={close}>
       <div bind:this={panel} class="panel" style:padding="{pad}px" transition:fly|global={{ y: 8, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-label={t("admin.badges.frame")}>
         <div class="head">

@@ -10,6 +10,8 @@
   import { t } from "../i18n.svelte";
   import { press, holdMenu } from "../ui.svelte";
   import { arrange, layout } from "../layout.svelte";
+  // The WebGPU bar draws its own icons, font and colour. They match the music
+  // layout only, so the app's tabs keep their DOM labels on the glass.
   // vertical: the side rail of the landscape phone layout (big icon + label per row).
   let { vertical = false, music = false, onsearch }: { vertical?: boolean; music?: boolean; onsearch?: () => void } = $props();
   const ALL = {
@@ -28,7 +30,7 @@
 </script>
 
 <nav class="tabs" class:music class:vertical data-no-longpress data-part="tab-bar" style:--count={tabs.length} use:liquid use:dragThumb
-  use:rustWidget={() => !vertical && !app.settingsOpen && tabs.some(tab => tab.view === app.view)
+  use:rustWidget={() => music && !vertical && !app.settingsOpen && tabs.some(tab => tab.view === app.view)
     && { kind: "tabs", value: tabs.findIndex(tab => tab.view === app.view), labels: tabs.map(tab => t(tab.label)), views: tabs.map(tab => tab.view) }}>
   {#if !vertical && !app.settingsOpen && tabs.some(tab => tab.view === app.view)}
     <span class="drop" aria-hidden="true" style:--index={tabs.findIndex(tab => tab.view === app.view)}></span>

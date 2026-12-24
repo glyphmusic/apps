@@ -13,7 +13,8 @@
   import { app } from "../state.svelte";
   import { capture, stageFile } from "./identify";
 
-  import { fade, scale } from "svelte/transition";
+  import { scale } from "svelte/transition";
+  import { scrim } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import { dialogFocus } from "../dialog-focus";
   import { drag, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
@@ -42,6 +43,8 @@
   let active = $state.raw<{ id: number; controller: AbortController } | null>(null);
   const mobile = $derived(app.platform === "android" || app.platform === "ios");
   const recording = $derived(!mobile && typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia);
+  // Windows records its own output, without a screen picker.
+  const loopback = $derived(app.platform === "windows");
   const tracks = $derived(hits.map(([, track]) => track));
 
   onMount(() => {
@@ -64,8 +67,20 @@
     void backend().call("identify_cancel", { job: id }).catch(() => {});
   }
 
-  async function start(kind: "picker" | "video" | "file" | "mic" | "system", file?: File) {
+  type Kind = "picker" | "video" | "file" | "mic" | "system";
+  /** The last search, so another try (or Shazam) can use the same audio. */
+  let last: { kind: Kind; file?: File; pcm?: string } | null = null;
+
+  function again(shazam: boolean) {
+    if (!last) return;
+    online = shazam;
+    // Silence stays silence: record again instead of sending it once more.
+    void start(last.kind, last.file, message === "silent" ? undefined : last.pcm);
+  }
+
+  async function start(kind: Kind, file?: File, recorded?: string) {
     if (active) return;
+    last = { kind, file, pcm: recorded };
     const id = Date.now();
     const controller = new AbortController();
     const signal = controller.signal;
@@ -81,13 +96,16 @@
       if (file) {
         await stageFile(file, id, signal, progress);
         source = { kind: "file" };
-      } else if (kind === "mic" || kind === "system") {
+      } else if (recorded) {
+        source = { kind: "recording", pcm: recorded };
+      } else if (kind === "mic" || (kind === "system" && !loopback)) {
         phase = "listening";
         const pcm = await capture(kind === "system", signal, progress);
+        last = { kind, pcm };
         source = { kind: "recording", pcm };
       }
       signal.throwIfAborted();
-      phase = "decode";
+      phase = kind === "system" && loopback ? "listening" : "decode";
       fraction = 0;
       const result = await backend().call<[number, Track][]>("identify", { job: id, online, source });
       if (signal.aborted) return;
@@ -95,7 +113,7 @@
       if (!hits.length) message = "empty";
     } catch (e) {
       if (signal.aborted || e === "cancelled") return;
-      message = ["library", "link", "network", "size"].includes(String(e)) ? String(e)
+      message = ["library", "link", "network", "size", "silent"].includes(String(e)) ? String(e)
         : phase === "listening" ? "capture" : "media";
     } finally {
       if (active?.id === id) active = null;
@@ -124,9 +142,22 @@
       const file = e.dataTransfer?.files[0];
       if (file && !active) void start("file", file);
     }}>
-    {#if !active}
+    {#if !active && message}
+      <div class="outcome" role="status">
+        <strong>{t(message === "empty" ? "identify.none" : "identify.failed")}</strong>
+        <p>{t(`identify.${message}`)}</p>
+        <div class="choices">
+          <Button onclick={() => (message = "")}>{t("common.back")}</Button>
+          {#if !online && (message === "empty" || message === "library")}
+            <Button kind="primary" onclick={() => again(true)}>{t("identify.try_shazam")}</Button>
+          {:else}
+            <Button kind="primary" onclick={() => again(online)}>{t("common.retry")}</Button>
+          {/if}
+        </div>
+      </div>
+    {:else if !active}
       <Segmented fill value={online} options={[{ value: false, label: t("identify.local") }, { value: true, label: "Shazam" }]}
-        onpick={v => { online = v; message = ""; }} />
+        onpick={v => (online = v)} />
       <p class="hint">{t(online ? "identify.privacy" : "identify.hint")}</p>
       <form class="search" onsubmit={e => { e.preventDefault(); if (link.trim()) void start("video"); }}>
         <Icon name="link-2" size={15} color="var(--faint)" />
@@ -144,12 +175,12 @@
           <span>{t(mobile ? "migrate.file.button" : "identify.file")}</span>
           <Icon name="chevron-right" size={14} color="var(--faint)" />
         </button>
-        {#if recording}
-          <button class="row mic" use:press onclick={() => start("mic")}>
+        {#if recording || loopback}
+          {#if recording}<button class="row mic" use:press onclick={() => start("mic")}>
             <Icon name="mic-vocal" size={17} color="var(--dim)" /><span>{t("identify.mic")}</span>
             <span class="mono">0:12</span>
-          </button>
-          {#if typeof navigator.mediaDevices.getDisplayMedia === "function"}
+          </button>{/if}
+          {#if loopback || typeof navigator.mediaDevices.getDisplayMedia === "function"}
             <button class="row" use:press onclick={() => start("system")}>
               <Icon name="monitor" size={17} color="var(--dim)" /><span>{t("identify.system")}</span>
               <span class="mono">0:12</span>
@@ -167,9 +198,6 @@
         </div>
         <div class="line"><i style:width={`${fraction * 100}%`}></i></div>
       </div>
-    {/if}
-    {#if message}
-      <div class="notice" role="status"><Icon name={message === "empty" ? "search" : "info"} size={16} /><span>{t(`identify.${message}`)}</span></div>
     {/if}
     {#if hits.length}
       <div class="results">
@@ -202,7 +230,7 @@
 {/snippet}
 
 {#if app.compact}
-  <div class="dim phone" transition:fade|global={{ duration: fx.reduce ? 0 : 180 }} onpointerdown={outside} role="presentation">
+  <div class="dim phone" transition:scrim|global={{ duration: fx.reduce ? 0 : 180 }} onpointerdown={outside} role="presentation">
     <div class="sheet" data-part="dialog" style:transform="translateY({pull}px)" class:settle={pull === 0}
       in:sheetIn|global out:sheetOut|global role="dialog" aria-modal="true" aria-label={t("identify.title")} tabindex="-1" use:dialogFocus>
       <div class="grab" role="presentation" onpointerdown={e => { if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId); }}
@@ -214,7 +242,7 @@
     </div>
   </div>
 {:else}
-  <div class="dim" transition:fade|global={{ duration: fx.reduce ? 0 : 160 }} onpointerdown={outside} role="presentation">
+  <div class="dim" transition:scrim|global={{ duration: fx.reduce ? 0 : 160 }} onpointerdown={outside} role="presentation">
     <div class="panel" data-part="dialog" use:smoothSize={{ axis: "y" }}
       transition:scale|global={{ start: .97, duration: fx.reduce ? 0 : 180, easing: cubicOut }}
       role="dialog" aria-modal="true" aria-label={t("identify.title")} tabindex="-1" use:dialogFocus>
@@ -232,12 +260,12 @@
   .sheet.settle { transition: transform .24s var(--ease); }
   .grab { flex: none; touch-action: none; padding: 10px 0; margin-bottom: -12px; }
   .grab span { display: block; width: 36px; height: 4px; margin: auto; border-radius: 2px; background: rgb(255 255 255 / 25%); }
-  .head, .search, .row, .hit, .play, .status, footer, .notice { display: flex; align-items: center; gap: 10px; }
+  .head, .search, .row, .hit, .play, .status, footer, .choices { display: flex; align-items: center; gap: 10px; }
   .head, footer { flex: none; justify-content: space-between; }
   .head { margin: -4px -5px 0 0; }
   h2 { margin: 0; font-size: calc(16px * var(--k)); font-weight: 600; }
   .body { min-height: 0; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
-  .hint, .notice, footer span { color: var(--dim); font-size: calc(12.5px * var(--k)); line-height: 1.45; }
+  .hint, .outcome p, footer span { color: var(--dim); font-size: calc(12.5px * var(--k)); line-height: 1.45; }
   .hint { margin: 10px 0 14px; }
   .search { height: 36px; padding: 0 5px 0 10px; border-radius: 8px; background: rgb(255 255 255 / 5.5%); transition: background .15s; }
   .search:focus-within { background: var(--active); }
@@ -245,7 +273,7 @@
   .search input::placeholder { color: var(--faint); }
   .go { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: var(--text); color: #141414; }
   .go:disabled { background: var(--hover); color: var(--faint); }
-  .sources { margin: 8px -4px -2px; }
+  .sources { margin: 8px -4px 0; }
   .row, .play { min-width: 0; text-align: left; color: var(--text); }
   .row, .hit { border-radius: 8px; transition: background .14s var(--ease); }
   .row { width: 100%; gap: 12px; min-height: 38px; padding: 8px 10px; }
@@ -255,7 +283,10 @@
   .sheet .row { min-height: 46px; }
   .sheet .search { height: 42px; border-radius: 10px; }
   .sheet .go { width: 32px; height: 32px; border-radius: 8px; }
-  .notice { margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--hover); }
+  .outcome { display: grid; justify-items: center; gap: 6px; padding: 20px 12px 8px; text-align: center; }
+  .outcome strong { font-size: calc(15px * var(--k)); font-weight: 600; }
+  .outcome p { margin: 0; max-width: 320px; text-wrap: balance; }
+  .choices { flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
   .line { height: 4px; margin-top: 12px; border-radius: 2px; background: var(--active); overflow: hidden; }
   .line i { display: block; height: 100%; background: var(--accent); transition: width .18s var(--ease); }
   .results { margin: 12px -6px 0; padding-top: 8px; border-top: 1px solid var(--hover); }

@@ -24,6 +24,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.support.v4.media.MediaBrowserCompat;
+import android.support.v4.media.MediaDescriptionCompat;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaControllerCompat;
 import android.support.v4.media.session.MediaSessionCompat;
@@ -31,8 +32,12 @@ import android.support.v4.media.session.PlaybackStateCompat;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.car.app.connection.CarConnection;
 import androidx.core.app.NotificationCompat;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.Observer;
 import androidx.media.MediaBrowserServiceCompat;
+import androidx.media.MediaSessionManager.RemoteUserInfo;
 import androidx.media.VolumeProviderCompat;
 import androidx.media.app.NotificationCompat.MediaStyle;
 import androidx.media.session.MediaButtonReceiver;
@@ -79,9 +84,10 @@ import java.util.Objects;
  * and the media controls must still follow what plays.
  *
  * Voice assistants (Google Assistant, Bixby) and Android Auto find the
- * session through the media browser (an empty tree), also while nothing
+ * session through the media browser, also while nothing
  * plays: they press its buttons (pause, play on, next) or ask it to play
  * what was said (onPlayFromSearch, see Voice.java and glyph_app::voice).
+ * Android Auto also gets a list to pick from (CarLibrary); others an empty one.
  * Bound that way the service runs without being started; only a started
  * one goes into the foreground.
  */
@@ -127,12 +133,16 @@ public class PlaybackService extends MediaBrowserServiceCompat {
      */
     static native boolean nativeVoice(String payload);
 
+    /** One request of the car's screen as JSON (glyph_app::car). Blocks: worker threads only. */
+    static native String nativeCar(String cmd, String arg);
+
     /** Starts the shared Rust core without opening an Activity. */
     static native void nativeInitService(Context context, String filesDir);
 
     /** Actions the session always offers: what the assistants ask for. */
     private static final long VOICE_ACTIONS = PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
-            | PlaybackStateCompat.ACTION_PREPARE_FROM_SEARCH;
+            | PlaybackStateCompat.ACTION_PREPARE_FROM_SEARCH
+            | PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID;
 
     /** Setting "Pause when other apps play" (from Rust). Off: no audio focus, Glyph plays along. */
     private static boolean pauseForOthers = true;
@@ -163,6 +173,34 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     /** Volume of the network device playing now, -1 when the phone plays. */
     private static int remoteVolume = -1;
     private static long volumeKeyAt;
+
+    /** Android Auto runs: the session also carries the queue and more buttons. */
+    private boolean inCar;
+    private final Observer<Integer> carConnection = type -> {
+        boolean now = type != null && type != CarConnection.CONNECTION_TYPE_NOT_CONNECTED;
+        if (now != inCar) {
+            inCar = now;
+            if (!title.isEmpty()) {
+                metaKey = null;
+                apply(false);
+            }
+        }
+    };
+    private LiveData<Integer> carType;
+    /** A song that still loads after this long is shown as failed in the car (nobody can look at the phone). */
+    private static final long CAR_PATIENCE_MS = 30_000;
+    private String loadingKey, stuckKey, stuckText = "";
+    private final Runnable voiceNotice = this::askNotice;
+    private final Runnable stuck = () -> {
+        String key = loadingKey;
+        CarLibrary.labels(this, l -> {
+            if (instance == this && inCar && buffering && key != null && key.equals(loadingKey)) {
+                stuckKey = key;
+                stuckText = l.optString("failed");
+                apply(false);
+            }
+        });
+    };
 
     /** The running service (main thread only). */
     private static PlaybackService instance;
@@ -289,12 +327,16 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         if (buttonMask == buttons && shuffleMode == shuffle && repeatMode == repeat && speedMode == speed) {
             return;
         }
+        boolean reordered = shuffleMode != shuffle;
         buttonMask = buttons;
         shuffleMode = shuffle;
         repeatMode = repeat;
         speedMode = speed;
         if (instance != null) {
             instance.apply(false);
+            if (reordered && instance.inCar) {
+                instance.syncQueue();
+            }
         }
     }
 
@@ -410,6 +452,19 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 preparedExtras = null;
                 voice(query, extras);
             }
+            @Override public void onPlayFromMediaId(String mediaId, Bundle extras) {
+                preparedQuery = null;
+                preparedExtras = null;
+                CarLibrary.ask(PlaybackService.this, "play", mediaId, null);
+            }
+            @Override public void onSkipToQueueItem(long id) {
+                for (CarLibrary.QueueSong s : carQueue) {
+                    if (s.place == id && id > 0) {
+                        promoteFromMediaAction();
+                        s.play(PlaybackService.this);
+                    }
+                }
+            }
             @Override public void onPrepareFromSearch(String query, Bundle extras) {
                 preparedQuery = query == null ? "" : query;
                 preparedExtras = extras;
@@ -448,6 +503,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         session.setPlaybackState(idleState());
         session.setActive(true);
         setSessionToken(session.getSessionToken());
+        carType = new CarConnection(getApplicationContext()).getType();
+        carType.observeForever(carConnection);
         audio = getSystemService(AudioManager.class);
         IntentFilter noisyFilter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if (Build.VERSION.SDK_INT >= 33) {
@@ -608,6 +665,13 @@ public class PlaybackService extends MediaBrowserServiceCompat {
      * (the assistant woke only this service) the app opens with it.
      */
     private void voice(String query, Bundle extras) {
+        if (inCar) {
+            // The search behind it takes a moment: look every second.
+            handler.removeCallbacks(voiceNotice);
+            for (int s = 1; s <= 16; s++) {
+                handler.postDelayed(voiceNotice, s * 1000L);
+            }
+        }
         String payload = Voice.fromSession(query, extras);
         if (payload == null) {
             return;
@@ -631,6 +695,19 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         } catch (Exception ignored) {
             // Opening an app from the background may be refused.
         }
+    }
+
+    /** A voice request that found nothing says so on the car's screen. */
+    private void askNotice() {
+        CarLibrary.notice(this, text -> {
+            if (instance != this || !inCar || CarScreens.say(text) || !title.isEmpty()) {
+                return;
+            }
+            session.setPlaybackState(new PlaybackStateCompat.Builder()
+                    .setActions(VOICE_ACTIONS | PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PLAY_PAUSE)
+                    .setState(PlaybackStateCompat.STATE_ERROR, 0, 0f)
+                    .setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, text).build());
+        });
     }
 
     /** The session's state while nothing is loaded: ready for "play ...". */
@@ -657,17 +734,58 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         session.setPlaybackState(idleState());
     }
 
-    // ---- Media browser: only so assistants find the session ----
+    // ---- Media browser: assistants find the session, a car also the library ----
+
+    private static final String ROOT = "glyph";
 
     @Nullable
     @Override
     public BrowserRoot onGetRoot(@NonNull String clientPackageName, int clientUid, @Nullable Bundle rootHints) {
-        return new BrowserRoot("glyph", null);
+        return new BrowserRoot(ROOT, CarLibrary.rootStyle());
     }
 
     @Override
     public void onLoadChildren(@NonNull String parentId, @NonNull Result<List<MediaBrowserCompat.MediaItem>> result) {
-        result.sendResult(new ArrayList<>());
+        RemoteUserInfo caller = getCurrentBrowserInfo();
+        if (!CarLibrary.mayBrowse(this, caller.getPackageName(), caller.getUid())) {
+            result.sendResult(new ArrayList<>());
+            return;
+        }
+        result.detach();
+        Context app = getApplicationContext();
+        CarLibrary.work(() -> {
+            List<MediaBrowserCompat.MediaItem> items = ROOT.equals(parentId) ? CarLibrary.tabs(app)
+                    : CarLibrary.items(app, "browse", parentId);
+            handler.post(() -> result.sendResult(items));
+        });
+    }
+
+    @Override
+    public void onSearch(@NonNull String query, Bundle extras, @NonNull Result<List<MediaBrowserCompat.MediaItem>> result) {
+        RemoteUserInfo caller = getCurrentBrowserInfo();
+        if (!CarLibrary.mayBrowse(this, caller.getPackageName(), caller.getUid())) {
+            result.sendResult(new ArrayList<>());
+            return;
+        }
+        result.detach();
+        Context app = getApplicationContext();
+        CarLibrary.work(() -> {
+            List<MediaBrowserCompat.MediaItem> items = CarLibrary.items(app, "search", query);
+            handler.post(() -> result.sendResult(items));
+        });
+    }
+
+    /** The library changed (any thread): a car that shows it loads it again. */
+    static void libraryChanged() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (instance != null) {
+                instance.notifyChildrenChanged(CarLibrary.HOME);
+                instance.notifyChildrenChanged(CarLibrary.LIBRARY);
+            }
+            if (CarLibrary.onChange != null) {
+                CarLibrary.onChange.run();
+            }
+        });
     }
 
     @Override
@@ -717,6 +835,9 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 m.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, cover);
             }
             session.setMetadata(m.build());
+            if (inCar) {
+                syncQueue();
+            }
         }
         List<Extra> extras = extraButtons();
         PlaybackStateCompat.Builder state = new PlaybackStateCompat.Builder()
@@ -727,11 +848,24 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                         | (durationMs > 0 ? PlaybackStateCompat.ACTION_SEEK_TO : 0));
         // Android 13+ draws its media controls from the session: the custom
         // actions are the extra buttons (the add button, or shuffle + repeat).
-        for (Extra e : extras) {
+        for (Extra e : inCar ? carButtons() : extras) {
             state.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(e.action, e.label, e.icon).build());
         }
+        String loading = inCar && buffering ? meta : null;
+        if (!Objects.equals(loading, loadingKey)) {
+            loadingKey = loading;
+            stuckKey = null;
+            handler.removeCallbacks(stuck);
+            if (loading != null) {
+                handler.postDelayed(stuck, CAR_PATIENCE_MS);
+            }
+        }
+        boolean failed = stuckKey != null;
+        if (failed) {
+            state.setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, stuckText);
+        }
         session.setPlaybackState(state
-                .setState(buffering ? PlaybackStateCompat.STATE_BUFFERING
+                .setState(failed ? PlaybackStateCompat.STATE_ERROR : buffering ? PlaybackStateCompat.STATE_BUFFERING
                         : playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
                         positionMs, playing && !buffering ? 1f : 0f)
                 .build());
@@ -917,7 +1051,38 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     }
 
     /** The extra buttons picked in Settings > Playback, in their current state. */
+    /** A car has room for the buttons of the app's player, whatever the notification shows. */
+    private static List<Extra> carButtons() {
+        List<Extra> out = new ArrayList<>();
+        for (int bit : new int[]{1, 4, 8}) {
+            out.addAll(extraButtons(bit));
+        }
+        return out;
+    }
+
+    /** What comes next, for the car's queue button. */
+    /** The queue as the car shows it (main thread only). */
+    private List<CarLibrary.QueueSong> carQueue = new ArrayList<>();
+
+    private void syncQueue() {
+        CarLibrary.queue(this, songs -> {
+            List<MediaSessionCompat.QueueItem> items = new ArrayList<>();
+            for (CarLibrary.QueueSong s : songs) {
+                items.add(new MediaSessionCompat.QueueItem(new MediaDescriptionCompat.Builder()
+                        .setMediaId("queue:" + s.place).setTitle(s.title).setSubtitle(s.artist).build(), s.place));
+            }
+            if (instance == this) {
+                carQueue = songs;
+                session.setQueue(items);
+            }
+        });
+    }
+
     private static List<Extra> extraButtons() {
+        return extraButtons(buttonMask);
+    }
+
+    private static List<Extra> extraButtons(int buttonMask) {
         List<Extra> out = new ArrayList<>();
         if ((buttonMask & 1) != 0) out.add(new Extra(ACTION_LIKE, liked ? "Remove from Liked Songs" : "Add to Liked Songs", liked ? R.drawable.ic_liked : R.drawable.ic_like));
         if ((buttonMask & 2) != 0) out.add(new Extra(ACTION_DOWNLOAD, "Save for offline playback", R.drawable.ic_download));
@@ -990,6 +1155,9 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     @Override
     public void onDestroy() {
+        carType.removeObserver(carConnection);
+        handler.removeCallbacks(stuck);
+        handler.removeCallbacks(voiceNotice);
         instance = null;
         try {
             unregisterReceiver(noisy);

@@ -1,7 +1,8 @@
 <script lang="ts">
   // Someone shared a Jam invite link or code: the Jam panel opens in the
   // background while this dialog asks whether to join. Escape closes, Enter joins.
-  import { fade, scale } from "svelte/transition";
+  import { scale } from "svelte/transition";
+  import { glassFade } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
@@ -62,7 +63,7 @@
 
 <svelte:window onkeydown={key} />
 
-<div class="layer" transition:fade|global={{ duration: 160 }}>
+<div class="layer" transition:glassFade|global={{ duration: 160 }}>
   <div class="tdim"></div>
   <div class="bd" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(true); } }} role="presentation">
     <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-label={t("jam.accept.title")} tabindex="-1">
@@ -88,8 +89,8 @@
 
 <style>
   .layer { position: fixed; inset: 0; z-index: 90; }
-  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .45); pointer-events: none; }
-  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; }
+  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgb(0 0 0 / calc(.45 * var(--rg-enter, 1))); pointer-events: none; }
+  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgb(0 0 0 / calc(.45 * var(--rg-enter, 1))); display: flex; align-items: center; justify-content: center; }
   .panel { width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); overflow-wrap: anywhere; }
   .body { font-size: var(--sm); line-height: 1.65; color: var(--dim); }

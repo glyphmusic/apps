@@ -6,32 +6,6 @@ import { serverAudio } from "./web-player";
 export const norm = (s: string) => s.trim().toLowerCase();
 export const normAmp = (s: string) => s.replace(/&/g, " and ").trim().toLowerCase().replace(/\s+/g, " ");
 
-export function webTrackScore(t: Track, query: string): number {
-  const q = normAmp(query);
-  const title = normAmp(t.title);
-  const artist = normAmp(t.artist);
-  let s = 0;
-  if (title === q) s += 3.0;
-  else if (title.startsWith(q)) s += 2.0;
-  else if (title.includes(q)) s += 1.2;
-  if (artist === q) s += 2.5;
-  else if (artist && (artist.includes(q) || q.includes(artist))) s += 1.0;
-  const pop = t.popularity ?? 0;
-  if (pop > 0) s += (Math.min(pop, 100) / 100) * (s > 0 ? 1.4 : 0.4);
-  const srcs = [t.source, ...Object.keys(t.external_ids ?? {})];
-  if (srcs.length >= 2) s += 0.25;
-  if (t.source === "youtube" && !srcs.includes("deezer") && !srcs.includes("spotify")) {
-    const extra = t.title.length - Math.max(query.length, 38);
-    if (t.title.length > 52 && extra > 12) s -= Math.min((extra - 12) * 0.045, 2.0);
-    const tl = t.title.toLowerCase(), ql = query.toLowerCase();
-    if (/(reaction|reacts to|review|tutorial|how to|podcast|interview|full album|1 hour|10 hours|compilation|mashup|behind the scenes|vlog|explained|gameplay|amv|#shorts|type beat|karaoke)/.test(tl) && !ql.includes("mix") && !ql.includes("album")) {
-      s -= 1.6;
-    }
-    if ((t.duration_ms ?? 0) > 600_000 && !/(mix|album|set|hour|live|concert|podcast)/.test(ql)) s -= 1.5;
-  }
-  return s;
-}
-
 function mergeRating(a: Rating, b: Rating): Rating {
   if (a === "explicit" || b === "explicit") return "explicit";
   if (a === "clean" || b === "clean") return "clean";
@@ -40,12 +14,15 @@ function mergeRating(a: Rating, b: Rating): Rating {
 
 /** Same song from several providers: one row, all ids kept (dedupe::merge). */
 export function mergeInto(list: Track[], add: Track[]): Track[] {
-  const at = new Map(list.map((t, i) => [trackKey(t), i]));
+  const idOf = (t: Track) => `${t.source}:${t.id}`;
+  const at = new Map(list.flatMap((t, i) => [[trackKey(t), i], [idOf(t), i]] as [string, number][]));
   for (const t of add) {
     const k = trackKey(t);
-    const i = at.get(k);
-    if (i == null) { at.set(k, list.length); list.push(t); continue; }
+    // The same row again may come with the catalog's title.
+    const i = at.get(idOf(t)) ?? at.get(k);
+    if (i == null) { at.set(k, list.length); at.set(idOf(t), list.length); list.push(t); continue; }
     const cur = list[i];
+    const again = idOf(cur) === idOf(t);
     const mergedRating = mergeRating(trackRating(cur), trackRating(t));
     const ids = { ...(t.external_ids ?? {}), ...(cur.external_ids ?? {}) };
     if (t.source !== cur.source) ids[t.source] = t.id;
@@ -54,12 +31,14 @@ export function mergeInto(list: Track[], add: Track[]): Track[] {
       : cur.cover_url;
     list[i] = {
       ...cur,
-      artist: t.artist.toLowerCase().startsWith(cur.artist.toLowerCase() + ", ") ? t.artist : cur.artist,
+      title: again ? t.title : cur.title,
+      artist: again || t.artist.toLowerCase().startsWith(cur.artist.toLowerCase() + ", ") ? t.artist : cur.artist,
       external_ids: ids,
       cover_url,
       album: cur.album ?? t.album,
       duration_ms: cur.duration_ms ?? t.duration_ms,
       isrc: cur.isrc ?? t.isrc,
+      popularity: Math.max(cur.popularity ?? 0, t.popularity ?? 0) || undefined,
       explicit: mergedRating === "explicit",
       explicit_rating: mergedRating,
     };

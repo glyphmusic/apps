@@ -5,16 +5,16 @@
   // plugin's, backgrounds.svelte.ts) replaces the glow: darkened and
   // optionally blurred, text ink from its brightness.
   import { untrack } from "svelte";
-  import { Glow, canBlurField, paletteFromImage, paletteFromSeed, presetFromSeed, hex, type GlowShape, type Palette, type RenderMode } from "../glow";
+  import { Glow, canBlurField, paletteFromSeed, presetFromSeed, hex, type GlowShape, type Palette, type RenderMode } from "../glow";
   import { app } from "../state.svelte";
   import { phone } from "../compact/cstate.svelte";
   import { THEMES, solidBase, themeColors } from "../theme";
-  import { backend } from "../api/backend";
   import { trackKey } from "../api/types";
   import { fx, setGlow, setContrastMode } from "../ui.svelte";
   import { activity } from "../window-activity.svelte";
   import { t } from "../i18n.svelte";
   import { bgItem, bgUrl, bgs, isVideoBg, loadBackgrounds, pictureLuma } from "../backgrounds.svelte";
+  import { ensureCoverPalette, getCoverPalette } from "../compact/cover-palette.svelte";
 
   let { blurred = false }: { blurred?: boolean } = $props();
 
@@ -145,18 +145,18 @@
     const cur = app.player.current, fixed = app.config.visuals.glow_shape as GlowShape;
     const key = cur ? trackKey(cur) : "";
     g.setPreset((fixed as Exclude<GlowShape, "" | "solid">) || (cur ? presetFromSeed(key) : "strahl"));
-    if (key === lastTrackKey) return;
+    // PlayerBar and mobile controls use the same cache. Starting the lookup
+    // here avoids a second cover request and a second image decode on a song
+    // change. Reading the cache, before the check below, also reruns this
+    // effect when the palette lands.
+    if (cur) ensureCoverPalette(cur);
+    const palette = cur ? getCoverPalette(cur) : null;
+    const changed = key !== lastTrackKey;
     lastTrackKey = key;
-    if (!cur) { g.setPalette(null); return; }
-    g.kick();
-    let alive = true;
-    const b = backend();
-    (b.coverLow ? b.coverLow(cur) : b.cover(cur)).then(async (u) => {
-      if (!alive || glow !== g) return;
-      const p = (u && (await paletteFromImage(u))) || paletteFromSeed(key);
-      if (alive && glow === g) g.setPalette(p);
-    });
-    return () => { alive = false; };
+    if (!cur) { if (changed) g.setPalette(null); return; }
+    if (changed) g.kick();
+    if (palette) g.setPalette(palette);
+    else if (changed) g.setPalette(paletteFromSeed(key));
   });
   void THEMES;
 </script>

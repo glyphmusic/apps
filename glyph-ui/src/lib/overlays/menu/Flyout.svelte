@@ -5,7 +5,7 @@
   // inside the window.
   import { liquid } from "../../glass/glass.svelte";
   import type { Snippet } from "svelte";
-  import { fade, fly } from "svelte/transition";
+  import { glassFade, glassFly } from "../../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import { fadeEdges } from "../../ui.svelte";
   import { smoothSize } from "../../motion";
@@ -26,7 +26,7 @@
 </script>
 
 <div class="fly" class:flip bind:this={el} style:top="{top}px" style:transform="translateY({dy}px)"
-  in:fly|global={{ x: flip ? 6 : -6, duration: 120, easing: cubicOut }} out:fade|global={{ duration: 90 }}
+  in:glassFly|global={{ x: flip ? 6 : -6, duration: 120, easing: cubicOut }} out:glassFade|global={{ duration: 90 }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
   onclick={(e) => e.stopPropagation()} onkeydown={() => {}} role="menu" tabindex="-1">
   <div class="fly-box" use:liquid={"panel"} use:smoothSize={{ axis: "y" }}>

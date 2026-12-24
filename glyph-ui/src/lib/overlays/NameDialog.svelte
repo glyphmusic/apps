@@ -16,6 +16,7 @@
   // 16 % with white 40 % text). Backdrop black 55 %.
   import { addEqPreset } from "../settings/eq";
   import { fade, fly, scale } from "svelte/transition";
+  import { glassFade } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -148,9 +149,9 @@
     </div>
   </div>
 {:else}
-<div class="layer" transition:fade|global={{ duration: 160 }}>
-  <div class="tdim" style:background="rgba(0,0,0,{editId ? 0.55 : 0.45})"></div>
-  <div class="bd" style:background="rgba(0,0,0,{editId ? 0.55 : 0.45})" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
+<div class="layer" transition:glassFade|global={{ duration: 160 }}>
+  <div class="tdim" style:background="rgb(0 0 0 / calc({editId ? 0.55 : 0.45} * var(--rg-enter, 1)))"></div>
+  <div class="bd" style:background="rgb(0 0 0 / calc({editId ? 0.55 : 0.45} * var(--rg-enter, 1)))" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
     {#if editId}
       <div class="panel edit" use:dialogFocus={"input"} aria-modal="true" aria-label={t("dialog.playlist.rename")} data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" tabindex="-1">
         <div class="eh">

@@ -2,13 +2,15 @@ import { backend } from "../api/backend";
 import { trackKey, type Library, type PlayerState, type SearchItem, type SearchResults, type Track } from "../api/types";
 import { t } from "../i18n.svelte";
 import { syncTrackRatings } from "./cache";
-import type { SettingsPage, View } from "./types";
+import type { SearchFilter, SettingsPage, View } from "./types";
 
 interface SearchHost {
   readonly view: View;
   readonly library: Library;
   search: SearchResults;
   searchQuery: string;
+  searchFilter: SearchFilter;
+  searchAll: string | null;
   pendingSettingsCode: string | null;
   pendingEqCode: string | null;
   navigate(view: View): void;
@@ -80,12 +82,23 @@ export class SearchController {
       if (oldest !== undefined) this.searchCache.delete(oldest);
     }
   }
+  /** A new search starts with the best matches; adding to the text or
+   *  shortening it keeps the full list and its filter. */
+  private startShort(q: string, fromElsewhere = false) {
+    const all = this.host.searchAll, next = q.trim().toLowerCase();
+    if (!fromElsewhere && all != null && next && (next.startsWith(all) || all.startsWith(next))) {
+      if (next.startsWith(all)) this.host.searchAll = next;
+      return;
+    }
+    this.host.searchAll = null;
+    this.host.searchFilter = "all";
+  }
   setQuery(q: string, run = true) {
     this.suspendedQuery = "";
     this.host.searchQuery = q;
     clearTimeout(this.searchTimer);
     if (!run) return;
-    if (!q.trim()) { this.host.search = emptySearch(); return; }
+    if (!q.trim()) { this.startShort(""); this.host.search = emptySearch(); return; }
     if (/^(https?:\/\/|glyph:)/i.test(q.trim())) return;
     // Reusing a finished search never sends a request, so it needn't wait for typing to stop.
     const cached = this.searchCache.get(q.trim().toLowerCase());
@@ -107,9 +120,11 @@ export class SearchController {
     q = q.trim();
     if (!q) return;
     if (/^(https?:\/\/|glyph:)/i.test(q)) return this.host.importText(q);
-    if (this.host.view !== "search") this.host.navigate("search");
+    const fromElsewhere = this.host.view !== "search";
+    if (fromElsewhere) this.host.navigate("search");
     // Typing already starts a search. Enter can arrive before its first result.
     if (this.host.search.query === q && this.host.search.loading) return;
+    if (!resuming) this.startShort(q, fromElsewhere);
     const cached = this.searchCache.get(q.toLowerCase());
     // The backend only accepts the exact spelling for a continuation.
     if (cached && (!cached.res.more || cached.res.query === q) && Date.now() - cached.at < 300_000) {

@@ -16,7 +16,8 @@
   // photo, a ready link (Jam invite) its icon, title and code.
   // Copying says so on its own button only ("Copied" with a check; Android
   // shows its own copy note too): no toast on top.
-  import { fade, scale, slide } from "svelte/transition";
+  import { scale, slide } from "svelte/transition";
+  import { scrim } from "../glass/transitions";
   import Cover from "../components/Cover.svelte";
   import Logo from "../brand/Logo.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -132,7 +133,7 @@
   ];
 </script>
 
-<div class="dim" transition:fade|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation">
+<div class="dim" transition:scrim|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation">
   <div class="panel" use:liquid={"panel"} style:transform="translateY({pull}px)" class:settle={pull === 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }}
     onpointerdown={(e) => e.stopPropagation()} role="dialog" aria-label={t("share.title")} tabindex="-1"
     use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>

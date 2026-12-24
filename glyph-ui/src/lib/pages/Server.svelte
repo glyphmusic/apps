@@ -1,15 +1,18 @@
 <script lang="ts">
-  // Server dashboard. The overview focuses on activity and storage.
-  // People, limits and release channels have their own routes.
+  // Server dashboard. The overview is a few large cards; what is behind the
+  // storage and status cards opens in a dialog. People, protection (limits,
+  // bans, exceptions), badges, settings and release channels have their own
+  // routes. Settings are one row per topic, edited in a dialog.
   // Everything goes through the server's admin API with the app sign-in.
   import { tick } from "svelte";
   import { slide } from "svelte/transition";
+  import type { Snippet } from "svelte";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { getLang, t, tf } from "../i18n.svelte";
   import BadgeFrame from "./profile/BadgeFrame.svelte";
   import DetailDialog from "./lists/DetailDialog.svelte";
-  import { tip } from "../ui.svelte";
+  import { fadeEdges, tip } from "../ui.svelte";
   import Button from "../components/Button.svelte";
   import IconButton from "../components/IconButton.svelte";
   import Icon from "../components/Icon.svelte";
@@ -22,16 +25,18 @@
   import Segmented from "../settings/Segmented.svelte";
   import Field from "../settings/Field.svelte";
   import Tog from "../settings/Tog.svelte";
-  import { whenMs } from "../settings/util";
+  import { copyText, whenMs } from "../settings/util";
   import { platformIconFor } from "../connect";
-  import BackPill from "./lists/BackPill.svelte";
   import Tile from "./stats/Tile.svelte";
   import Donut from "./server/Donut.svelte";
   import Trend from "./server/Trend.svelte";
-  import { admin, adminCall, type AdminSub } from "../admin/admin.svelte";
+  import StayDetails from "./server/StayDetails.svelte";
+  import AccessDialog from "./server/AccessDialog.svelte";
+  import { stayedFor, stayShare } from "../admin/retention";
+  import { admin, adminCall, ADMIN_SUBS, ADMIN_TITLES, type AdminSub } from "../admin/admin.svelte";
   import {
     fmtBytes, OTHER, SERIES,
-    type ActiveBlock, type AdminAccount, type AdminBadge, type AdminAccountRow, type AdminDevice, type AdminJam, type AppRelease, type Ban, type BlockReason, type CloudflarePlan, type DayStats, type Limits, type ServerStats, type Slice,
+    type AccessAsk, type ActiveBlock, type AdminAccount, type AdminBadge, type AdminAccountRow, type AdminDevice, type AdminJam, type AppRelease, type Ban, type BanRequest, type BlockReason, type CloudflarePlan, type CompanionStatus, type DayStats, type Grace, type GraceRequest, type Limits, type ServerStats, type ServerStatus, type Slice,
   } from "../admin/api";
 
   type Metric = "accounts" | "active" | "space";
@@ -46,6 +51,18 @@
   let blocks = $state<ActiveBlock[]>([]);
   let jams = $state<AdminJam[]>([]);
   let releases = $state<AppRelease[]>([]);
+  /** `null` = an older server without exceptions. */
+  let graces = $state<Grace[] | null>(null);
+  let status = $state<ServerStatus | null>(null);
+  /** `down` = the server asked it and got no answer; `null` = cannot tell. */
+  let helper = $state<CompanionStatus | "down" | null>(null);
+  /** Device limit of accounts without their own. */
+  let devices = $state<number | null>(null);
+  let devicesDraft = $state<number | null>(null);
+  /** Open ban / exception dialog. */
+  let ask = $state<AccessAsk | null>(null);
+  /** Details behind an overview card. */
+  let info = $state<"space" | "status" | "stay" | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
   let metric = $state<Metric>("accounts");
@@ -96,7 +113,11 @@
     const parts = [
       adminCall<{ days: DayStats[] }>("GET", "history").then((h) => { days = h.days ?? []; }, () => { days = []; }),
       loadPeople().catch((e) => { error = String((e as Error).message ?? e); }),
-      adminCall<Limits>("GET", "limits").then((l) => { limits = l; draft = l ? { ...l } : null; }, () => { limits = null; draft = null; }),
+      adminCall<Limits>("GET", "limits").then((l) => { const keep = limitsDirty; limits = l; if (!keep) draft = l ? { ...l } : null; }, () => { limits = null; draft = null; }),
+      adminCall<{ device_limit: number }>("GET", "account-defaults").then((d) => { const keep = devicesDirty; devices = d.device_limit; if (!keep) devicesDraft = devices; }, () => { devices = devicesDraft = null; }),
+      adminCall<{ graces: Grace[] }>("GET", "grace").then((g) => { graces = g.graces ?? []; }, () => { graces = null; }),
+      adminCall<ServerStatus>("GET", "status").then((x) => { status = x; }, () => { status = null; }),
+      adminCall<CompanionStatus>("GET", "companion/status").then((c) => { helper = c; }, (e) => { helper = (e as Error).message === "host_error" ? "down" : null; }),
       adminCall<{ bans: Ban[] }>("GET", "bans").then((b) => { bans = b.bans ?? []; }, () => { bans = []; }),
       adminCall<{ blocks: ActiveBlock[] }>("GET", "blocks").then((bl) => { blocks = bl.blocks ?? []; }, () => { blocks = []; }),
       adminCall<{ jams: AdminJam[]; total: number }>("GET", "jams").then((jm) => { jams = jm.jams ?? []; }, () => { jams = []; }),
@@ -119,12 +140,24 @@
   $effect(() => { void admin.reload; if (admin.on) void load(); });
 
   const sub = $derived(admin.sub);
-  const SUB_TITLE: Record<AdminSub, string> = { "": "admin.title", people: "admin.people.title", settings: "admin.limits", versions: "admin.versions" };
-  const sections: AdminSub[] = ["", "people", "settings", "versions"];
-  const sectionOptions = $derived(sections.map(value => ({
-    value, label: t(value ? SUB_TITLE[value] : "sp.sub.overview"),
+  const sections: AdminSub[] = ["", ...ADMIN_SUBS];
+  const sectionOptions = $derived(sections.filter((s) => s !== "badges" || badgeList).map(value => ({
+    value, label: t(value ? ADMIN_TITLES[value] : "sp.sub.overview"),
   })));
+  // Phones: the tabs scroll sideways; keep the open one in sight.
+  let tabs = $state<HTMLElement>();
+  $effect(() => {
+    void sub;
+    const el = tabs;
+    if (!el) return;
+    void tick().then(() => {
+      const on = el.querySelector<HTMLElement>("[aria-current=page]");
+      if (on) el.scrollTo({ left: on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2 });
+    });
+  });
   function go(s: AdminSub) {
+    info = null;
+    if (selected && s === sub) { void returnToList(); return; }
     admin.sub = s;
     document.getElementById("main-scroll")?.scrollTo({ top: 0 });
     document.querySelector("[data-part='page-scroll']")?.scrollTo({ top: 0 });
@@ -162,6 +195,25 @@
     return d > 0 ? tf("admin.uptime_d", { d, h }) : tf("admin.uptime_h", { h, m: Math.floor((s % 3600) / 60) });
   });
 
+  // ---- what needs attention, in plain words
+  interface Notice { icon: string; text: string; to?: AdminSub; bad?: boolean }
+  const FULL = 0.9;
+  const paused = $derived((status?.providers ?? []).filter((p) => p.enabled && p.skipped));
+  const helperDown = $derived(!!stats?.companion_enabled && (helper === "down" || (!!helper && !helper.ready)));
+  const notices = $derived.by(() => {
+    const out: Notice[] = [];
+    if (helperDown) out.push({ icon: "circle-alert", bad: true, text: t("admin.now.companion") });
+    const db = st?.db_bytes ?? 0, cap = st?.db_cap_bytes ?? 0;
+    if (cap && db >= cap * FULL) out.push({ icon: "database", bad: true, text: tf("admin.now.db", { used: fmtBytes(db), cap: fmtBytes(cap) }), to: "settings" });
+    const max = stats?.max_accounts ?? 0, n = acc?.accounts ?? 0;
+    if (max && n >= max * FULL) out.push({ icon: "users", text: tf("admin.now.accounts", { used: n, max }), to: "settings" });
+    if (liveBlocks.some((b) => b.reason === "login_lockout")) out.push({ icon: "lock", bad: true, text: t("admin.now.login"), to: "access" });
+    const out15 = liveBlocks.filter((b) => b.reason === "abuse_block").length;
+    if (out15) out.push({ icon: "timer", text: tf("admin.now.blocks", { n: out15 }), to: "access" });
+    if (paused.length) out.push({ icon: "hourglass", text: tf("admin.now.sources", { names: paused.map((p) => p.name).join(", ") }) });
+    return out;
+  });
+
   // ---- ring charts
   const space = $derived<Slice[]>(st ? [
     { label: t("admin.space.songs"), value: st.audio_bytes ?? 0, color: SERIES[0] },
@@ -195,17 +247,44 @@
     { value: "active" as Metric, label: t("admin.metric.active") },
     { value: "space" as Metric, label: t("admin.metric.space") },
   ]);
+  const heroValue = $derived(metric === "accounts" ? String(acc?.accounts ?? total) : metric === "active" ? String(acc?.active_1d ?? 0) : fmtBytes(used));
+  const heroLabel = $derived(t(metric === "accounts" ? "admin.tile.accounts" : metric === "active" ? "admin.tile.active" : "admin.tile.space"));
+  const growth = $derived((series.values.at(-1) ?? 0) - (series.values[0] ?? 0));
+  const spaceCap = $derived((st?.audio_cap_bytes ?? 0) + (st?.db_cap_bytes ?? 0));
   const fmtMetric = (v: number) => (metric === "space" ? fmtBytes(v) : String(v));
 
+  // ---- who stays (needs the whole account list, so not before it is all here)
+  let loadedAt = $state(Date.now());
+  $effect(() => { void people; loadedAt = Date.now(); });
+  const stays = $derived(people.length && people.length >= total ? [
+    { label: t("admin.stay.d1"), s: stayedFor(people, 1, loadedAt) },
+    { label: t("admin.stay.w1"), s: stayedFor(people, 7, loadedAt) },
+    { label: t("admin.stay.m1"), s: stayedFor(people, 30, loadedAt) },
+  ] : []);
+
   // ---- people
-  const PREVIEW = 5;
+  const PREVIEW = 6;
   const recent = $derived([...people].sort((a, b) => (b.last_seen ?? 0) - (a.last_seen ?? 0)).slice(0, PREVIEW));
   type PeopleFilter = "all" | "today" | "inactive" | "trial" | "admins" | "banned" | "blocked";
   let peopleFilter = $state<PeopleFilter>("all");
+  // Every filter says how many it finds; empty ones are left out.
   const PEOPLE_FILTERS = $derived(
-    ([["all", "users"], ["today", "clock"], ["inactive", "timer"], ["trial", "clock"], ["admins", "badge-check"], ["banned", "ban"], ["blocked", "circle-alert"]] as [PeopleFilter, string][])
-      .map(([value, icon]) => ({ value, icon, label: t(`admin.filter.${value}`) })),
+    (["all", "today", "inactive", "trial", "admins", "banned", "blocked"] as PeopleFilter[])
+      .map((value) => ({ value, n: people.filter((p) => matches(p, value)).length }))
+      .filter((f) => f.n > 0 || f.value === "all" || f.value === peopleFilter),
   );
+  type PeopleSort = "recent" | "name" | "space" | "new";
+  let peopleSort = $state<PeopleSort>("recent");
+  const PEOPLE_SORTS = $derived(
+    ([["recent", "clock"], ["name", "user-round"], ["space", "hard-drive"], ["new", "sparkles"]] as [PeopleSort, string][])
+      .map(([value, icon]) => ({ value, icon, label: t(`admin.sort.${value}`) })),
+  );
+  const BY: Record<PeopleSort, (a: AdminAccountRow, b: AdminAccountRow) => number> = {
+    recent: (a, b) => (b.last_seen ?? 0) - (a.last_seen ?? 0),
+    name: (a, b) => a.handle.localeCompare(b.handle),
+    space: (a, b) => b.sync_bytes - a.sync_bytes,
+    new: (a, b) => b.created_at - a.created_at,
+  };
   function matches(p: AdminAccountRow, f: PeopleFilter): boolean {
     if (f === "today") return (p.last_seen ?? 0) > Date.now() - 86_400_000;
     if (f === "inactive" || f === "trial") {
@@ -220,13 +299,18 @@
   }
   const shown = $derived.by(() => {
     const q = query.trim().replace(/^@/, "").toLowerCase();
-    return people.filter((p) => matches(p, peopleFilter) && (!q || p.handle.toLowerCase().includes(q)));
+    return people.filter((p) => matches(p, peopleFilter) && (!q || p.handle.toLowerCase().includes(q))).sort(BY[peopleSort]);
   });
+  // Long lists come in pages, so a big server stays quick.
+  const PAGE = 50;
+  let pages = $state(1);
+  $effect(() => { void query; void peopleFilter; void peopleSort; pages = 1; });
+  const visible = $derived(shown.slice(0, pages * PAGE));
   const neighbors = $derived(sub === "people" ? shown : recent);
   const position = $derived(neighbors.findIndex(p => p.id === selectedId));
   const capBytes = $derived((limits?.account_max_mb ?? 0) * 1e6);
   $effect(() => {
-    const list = sub === "people" ? shown : recent;
+    const list = sub === "people" ? visible : recent;
     for (const p of list) {
       if (p.avatar) loadImage(p.handle, p.avatar);
     }
@@ -270,7 +354,7 @@
     await tick();
     if (id !== request) return;
     scroller()?.scrollTo({ top: 0 });
-    document.querySelector<HTMLButtonElement>(".profile-back button")?.focus({ preventScroll: true });
+    document.querySelector<HTMLButtonElement>(".tab[aria-current]")?.focus({ preventScroll: true });
     try {
       const account = await adminCall<AdminAccount>("GET", `accounts/${encodeURIComponent(p.handle)}`);
       if (id !== request) return;
@@ -338,26 +422,55 @@
       },
     });
   }
-  function ban(p: AdminAccountRow) {
-    app.ask({
-      title: tf("admin.ban.title", { handle: p.handle }), body: t("admin.ban.body"), ok: t("admin.ban.ok"), danger: true,
-      run: async () => {
-        const r = await act(() => adminCall<{ bans: Ban[] }>("POST", "bans", { target: "account", value: p.handle }), t("admin.done"));
-        if (r) { bans = r.bans; people = people.map((x) => (x.id === p.id ? { ...x, banned: true } : x)); if (detail?.id === p.id) detail = { ...detail, banned: true }; }
-      },
-    });
+  // The server's answer is the full list: every person's badge follows it at
+  // once, whichever row (account, device, address) was added or removed.
+  function applyBans(list: Ban[]) {
+    bans = list;
+    const banned = (id: string) => list.some((b) => b.kind === "account" && b.value === id);
+    people = people.map((x) => (x.banned === banned(x.id) ? x : { ...x, banned: banned(x.id) }));
+    if (detail) detail = { ...detail, banned: banned(detail.id) };
+  }
+  async function saveBan(b: BanRequest) {
+    const r = await act(() => adminCall<{ bans: Ban[] }>("POST", "bans", b), t("admin.done"));
+    if (!r) return;
+    ask = null;
+    applyBans(r.bans);
+    // A ban signs devices out: show what is left.
+    const open = selected, id = request;
+    if (!open || b.target === "ip") return;
+    const a = await adminCall<AdminAccount>("GET", `accounts/${encodeURIComponent(open.handle)}`).catch(() => null);
+    if (a && id === request && a.id === open.id) updateRow(a);
   }
   async function unban(target: string) {
     const r = await act(() => adminCall<{ bans: Ban[] }>("POST", "bans/remove", { target }), t("admin.done"));
-    if (r) {
-      bans = r.bans;
-      // The answer is the full list: every person's badge follows it at once,
-      // whichever row (account, device, IP) was removed.
-      const banned = (id: string) => r.bans.some((b) => b.kind === "account" && b.value === id);
-      people = people.map((x) => (x.banned === banned(x.id) ? x : { ...x, banned: banned(x.id) }));
-      if (detail) detail = { ...detail, banned: banned(detail.id) };
-    }
+    if (r) applyBans(r.bans);
   }
+
+  // ---- exceptions from the automatic limits
+  const liveGraces = $derived((graces ?? []).filter((g) => g.expires_at > nowTick));
+  const personGrace = (p: AdminAccountRow) => liveGraces.find((g) => g.kind === "account" && g.value === p.id);
+  async function saveGrace(g: GraceRequest) {
+    const r = await act(() => adminCall<{ graces: Grace[] }>("POST", "grace", g), t("admin.done"));
+    if (r) { graces = r.graces; ask = null; }
+  }
+  async function endGrace(g: Grace) {
+    const r = await act(() => adminCall<{ graces: Grace[] }>("POST", "grace/remove", { target: g.id }), t("admin.done"));
+    if (r) graces = r.graces;
+  }
+
+  // ---- what only the owner may do: the command to copy
+  async function copyCommand(cmd: string) {
+    if (await copyText(cmd)) app.toast(t("admin.owner.copied"), "ok");
+  }
+  const ownerCommands = $derived.by(() => {
+    const can = status?.capabilities;
+    const out: [string, string][] = [];
+    if (can?.set_keys) out.push([t("admin.owner.keys"), "glyph keys"]);
+    if (can?.logs) out.push([t("admin.owner.logs"), "glyph logs -f"]);
+    if (can?.update) out.push([t("admin.owner.update"), "glyph update server"]);
+    return out;
+  });
+
   // One row per banned person: an account ban and the device/IP bans made
   // with it share the account id. Removing the row lifts all of them.
   interface BanRow { key: string; ban: Ban; extra: number; target: string }
@@ -479,29 +592,77 @@
 
   type Flag = "require_account" | "companion_enabled" | "mcp_relay";
   type Numeric = { [K in keyof Limits]-?: Limits[K] extends number ? K : never }[keyof Limits];
-  const groups: {
-    icon: string; title: string; flags: [Flag, string][]; numbers: [Numeric, string][];
-  }[] = [
+  /** One line: a switch, a number with the range the server takes, or a special one. */
+  type SettingRow = { flag: Flag; text: string } | { num: Numeric; text: string; min: number; max: number } | { special: "devices" | "plan" };
+  interface Group { id: string; icon: string; color: string; title: string; rows: SettingRow[] }
+  const GROUPS: Group[] = [
     {
-      icon: "server", title: "sp.sub.general",
-      flags: [["require_account", "require_account"]],
-      numbers: [["max_accounts", "max_accounts"], ["rate_limit_per_min", "rate"]],
+      id: "access", icon: "users", color: "#e0457b", title: "admin.set.access", rows: [
+        { flag: "require_account", text: "require_account" },
+        { num: "max_accounts", text: "max_accounts", min: 0, max: 1_000_000 },
+        { num: "rate_limit_per_min", text: "rate", min: 1, max: 10_000 },
+      ],
     },
     {
-      icon: "radio", title: "sp.integrations",
-      flags: [["companion_enabled", "companion"], ["mcp_relay", "mcp"]],
-      numbers: [["youtube_per_day", "youtube_day"], ["youtube_daily_budget_units", "youtube_budget"]],
+      id: "account", icon: "user-round", color: "#3987e5", title: "admin.set.account", rows: [
+        { special: "devices" },
+        { num: "account_max_mb", text: "account_mb", min: 1, max: 10_000 },
+        { num: "playlist_max_tracks", text: "playlist", min: 1, max: 50_000 },
+        { num: "import_max_pages", text: "import", min: 1, max: 50 },
+      ],
     },
     {
-      icon: "list-music", title: "nav.library", flags: [],
-      numbers: [["account_max_mb", "account_mb"], ["playlist_max_tracks", "playlist"], ["import_max_pages", "import"]],
+      id: "youtube", icon: "play", color: "#e5484d", title: "admin.set.youtube", rows: [
+        { flag: "companion_enabled", text: "companion" },
+        { num: "youtube_per_day", text: "youtube_day", min: 0, max: 100_000 },
+        { num: "youtube_daily_budget_units", text: "youtube_budget", min: 100, max: 1_000_000 },
+      ],
     },
     {
-      icon: "hard-drive", title: "account.storage", flags: [],
-      numbers: [["audio_cache_max_gb", "cache_gb"], ["audio_cache_days", "cache_days"], ["d1_max_mb", "db_mb"]],
+      id: "storage", icon: "hard-drive", color: "#199e70", title: "account.storage", rows: [
+        { num: "audio_cache_max_gb", text: "cache_gb", min: 1, max: 1000 },
+        { num: "audio_cache_days", text: "cache_days", min: 1, max: 365 },
+        { num: "d1_max_mb", text: "db_mb", min: 64, max: 4000 },
+      ],
     },
   ];
-  const dirty = $derived(!!draft && !!limits && JSON.stringify(draft) !== JSON.stringify(limits));
+  const MORE: Group = { id: "more", icon: "settings", color: "#6b6b72", title: "sp.advanced", rows: [{ special: "plan" }] };
+  /** What is set now, in a few words behind the row. */
+  function summary(id: string): string {
+    if (!limits) return "";
+    if (id === "access") return t(limits.require_account ? "admin.sum.closed" : "admin.sum.open");
+    if (id === "account") return [devices != null ? tf("admin.sum.devices", { n: devices }) : "", fmtBytes(limits.account_max_mb * 1e6)].filter(Boolean).join(", ");
+    if (id === "youtube") return t(limits.companion_enabled ? "common.on" : "common.off");
+    return id === "storage" ? fmtBytes(limits.audio_cache_max_gb * 1e9) : "";
+  }
+  /** Topic open in the dialog. Every change is saved or dropped there. */
+  let topic = $state<Group | null>(null);
+  // Escape and the phone's back gesture close an open dialog, not the page.
+  $effect(() => {
+    const close = frameDraft ? () => (frameDraft = null) : ask ? () => (ask = null) : topic ? () => openTopic(null)
+      : info ? () => (info = null) : badgeEdit ? () => (badgeEdit = null) : null;
+    admin.closeDialog = close;
+    // Also while typing in a field, where the app's own keys stay quiet.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !close || e.isComposing || app.confirm || app.controlMenu) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => { admin.closeDialog = null; window.removeEventListener("keydown", key, true); };
+  });
+  function openTopic(g: Group | null) {
+    undoSettings();
+    topic = g;
+  }
+  const changedLimits = $derived(draft && limits ? (Object.keys(draft) as (keyof Limits)[]).filter((k) => JSON.stringify(draft![k]) !== JSON.stringify(limits![k])) : []);
+  const limitsDirty = $derived(changedLimits.length > 0);
+  const devicesDirty = $derived(devicesDraft !== devices);
+  const outside = (n: number | null | undefined, min: number, max: number) => n == null || n < min || n > max;
+  const badRow = (row: SettingRow) => "num" in row ? !!draft && outside(draft[row.num], row.min, row.max)
+    : "special" in row && row.special === "devices" && devices != null && outside(devicesDraft, 1, 100);
+  const invalid = $derived(!!topic?.rows.some(badRow));
   // Cloudflare plan (Worker only): what one request may do follows it.
   const cfOptions = $derived<{ value: CloudflarePlan; label: string }[]>([
     { value: "auto", label: t("admin.limit.cf_plan.auto") },
@@ -514,39 +675,64 @@
     const found = draft?.cloudflare?.detected;
     return found ? tf("admin.limit.cf_plan.info_found", { plan: t(`admin.limit.cf_plan.${found}`) }) : t("admin.limit.cf_plan.info_unchecked");
   });
-  function num(key: Numeric, v: string) {
-    if (!draft) return;
+  function digits(v: string): number {
     const n = Number.parseInt(v.replace(/\D/g, ""), 10);
-    draft[key] = Number.isFinite(n) ? n : 0;
+    return Number.isFinite(n) ? n : 0;
   }
-  async function saveLimits() {
-    if (!draft) return;
-    const l = await act(() => adminCall<Limits>("PUT", "limits", draft), t("admin.saved"));
+  function undoSettings() {
+    draft = limits ? { ...limits } : null;
+    devicesDraft = devices;
+  }
+  async function saveSettings() {
+    if (invalid || busy) return;
+    if (draft && limitsDirty) {
+      const l = await act(() => adminCall<Limits>("PUT", "limits", draft));
+      if (!l) return;
+      limits = l;
+      draft = { ...l };
+    }
+    if (devicesDirty) {
+      const d = await act(() => adminCall<{ device_limit: number }>("PUT", "account-defaults", { device_limit: devicesDraft }));
+      if (!d) return;
+      devices = devicesDraft = d.device_limit;
+      people = people.map((p) => (p.device_limit_set == null ? { ...p, device_limit: d.device_limit } : p));
+    }
+    topic = null;
+    app.toast(t("admin.saved"));
+  }
+  /** Saves a few limits at once, without the dialog. */
+  async function patchLimits(patch: Record<string, unknown>) {
+    if (!limits) return;
+    const l = await act(() => adminCall<Limits>("PUT", "limits", { ...limits, ...patch }), t("admin.saved"));
     if (l) { limits = l; draft = { ...l }; }
   }
 
   // ---- versions: which app release each update channel offers
   type Channel = "stable_app_version" | "latest_app_version";
-  async function pick(ch: Channel, version: string | null) {
-    if (!limits) return;
-    const l = await act(() => adminCall<Limits>("PUT", "limits", { ...limits, [ch]: version ?? "" }), t("admin.saved"));
-    if (l) {
-      // Keep unsaved limits when switching update channels on another tab.
-      if (draft && dirty) draft[ch] = l[ch];
-      else draft = { ...l };
-      limits = l;
-    }
-  }
+  const pick = (ch: Channel | "min_app_version", version: string | null) => patchLimits({ [ch]: version ?? "" });
   const newestStable = $derived(releases.find((r) => !r.prerelease)?.version ?? null);
   const newest = $derived(releases[0]?.version ?? null);
   const CHANS: [Channel, string, string][] = [
     ["stable_app_version", "admin.versions.stable", "admin.versions.auto_stable"],
     ["latest_app_version", "admin.versions.latest", "admin.versions.auto_latest"],
   ];
+  // Oldest version the server still accepts: typed, then confirmed.
+  let minDraft = $state("");
+  $effect(() => { minDraft = limits?.min_app_version ?? ""; });
+  const minTyped = $derived(minDraft.trim().replace(/^v/i, ""));
+  const minOk = $derived(!minTyped || /^\d+(\.\d+){0,2}([-+][a-z0-9.+-]*)?$/i.test(minTyped));
+  function saveMin() {
+    const v = minTyped;
+    if (!minOk || v === (limits?.min_app_version ?? "")) return;
+    if (!v) { void pick("min_app_version", null); return; }
+    app.ask({
+      title: tf("admin.versions.min.title", { v }), body: t("admin.versions.min.body"), ok: t("admin.save"), danger: true,
+      run: () => void pick("min_app_version", v),
+    });
+  }
   const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(getLang(), { dateStyle: "medium" }) : "");
 
   // ---- cache
-  const hitRate = $derived(stats?.cache && stats.cache.hits + stats.cache.misses > 0 ? stats.cache.hits / (stats.cache.hits + stats.cache.misses) : null);
   function clearCache() {
     app.ask({
       title: t("admin.cache.clear.title"), body: t("admin.cache.clear.body"), ok: t("admin.cache.clear"), danger: true,
@@ -568,24 +754,24 @@
     return t("admin.blocks.login");
   }
   function fmtLeft(expiresAt: number): string {
-    const s = Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000));
+    const s = Math.max(1, Math.ceil((expiresAt - nowTick) / 1000));
     if (s < 90) return tf("admin.blocks.left_s", { n: s });
     const m = Math.ceil(s / 60);
     if (m < 120) return tf("admin.blocks.left_m", { n: m });
-    return tf("admin.blocks.left_h", { n: Math.ceil(m / 60) });
+    const h = Math.ceil(m / 60);
+    return h <= 48 ? tf("admin.blocks.left_h", { n: h }) : tf("admin.blocks.left_d", { n: Math.ceil(h / 24) });
   }
-  const personBlocks = (p: AdminAccountRow) => blocks.filter((b) => b.user_id === p.id || b.handle === p.handle);
+  const liveBlocks = $derived(blocks.filter((b) => b.expires_at > nowTick));
+  const personBlocks = (p: AdminAccountRow) => liveBlocks.filter((b) => b.user_id === p.id || b.handle === p.handle);
   const hasDeviceBan = (p: AdminAccountRow) => !p.banned && bans.some((b) => b.origin === p.id && b.kind !== "account");
 
   // ---- active jam rooms
-  type JamFilter = "all" | "short" | "long";
-  let jamFilter = $state<JamFilter>("all");
-  const JAM_FILTERS = $derived([
-    { value: "all" as JamFilter, icon: "radio", label: t("admin.filter.all") },
-    { value: "short" as JamFilter, icon: "timer", label: t("admin.filter.under_hour") },
-    { value: "long" as JamFilter, icon: "clock", label: t("admin.filter.over_hour") },
-  ]);
-  const nowTick = $derived.by(() => { void app.secondClock; return Date.now(); });
+  // Its own clock: the one of the app stands still while no song plays.
+  let nowTick = $state(Date.now());
+  $effect(() => {
+    const id = setInterval(() => (nowTick = Date.now()), 1000);
+    return () => clearInterval(id);
+  });
   function fmtJamDur(createdAt: number, now: number): string {
     const mins = Math.floor(Math.max(0, now - createdAt) / 60_000);
     if (mins < 1) return t("admin.jams.dur_lt_min");
@@ -593,11 +779,7 @@
     return tf("admin.jams.dur_hm", { h: Math.floor(mins / 60), m: mins % 60 });
   }
   // Rooms have no name here, only a number (oldest is 1) and their age.
-  const shownJams = $derived(
-    jams
-      .map((j, i) => ({ ...j, n: jams.length - i }))
-      .filter((j) => jamFilter === "all" || (nowTick - j.created_at >= 3_600_000) === (jamFilter === "long")),
-  );
+  const rooms = $derived(jams.map((j, i) => ({ ...j, n: jams.length - i })));
 
   // ---- version list filter
   type RelFilter = "all" | "stable" | "pre";
@@ -654,7 +836,6 @@
   {@const prev = neighbors[position - 1]}
   {@const next = position >= 0 ? neighbors[position + 1] : undefined}
   <div class="head">
-    <div class="profile-back"><Button kind="back" icon="arrow-left" onclick={returnToList}>{t(SUB_TITLE[sub])}</Button></div>
     <div class="hr">
       {#if position >= 0}<span class="count mono">{position + 1} / {neighbors.length}</span>{/if}
       <IconButton name="chevron-left" label={t("tip.skip-back")} disabled={!prev} onclick={() => prev && showPerson(prev)} />
@@ -687,6 +868,7 @@
       <div class="meta">
         {#if p.created_at}<span>{tf("profile.joined", { date: new Date(p.created_at).toLocaleDateString(getLang(), { dateStyle: "medium" }) })}</span>{/if}
         <span>{p.last_seen ? tf("sp.mcp.sessions.last_used", { when: whenMs(p.last_seen, t, tf) }) : t("admin.people.never")}</span>
+        {#if detail?.followers != null}<span>{detail.followers.toLocaleString(getLang())} {t("profile.followers")}</span>{/if}
       </div>
     </div>
   </div>
@@ -695,6 +877,8 @@
   {:else}
     {@const may = !detail.admin || !!admin.me?.owner || p.handle === admin.me?.handle}
     {@const pBlocks = personBlocks(p)}
+    {@const pGrace = personGrace(p)}
+    {@const self = p.handle === admin.me?.handle}
     <div class="tiles profile-tiles">
       <Tile label={t("admin.tile.space")} value={capBytes ? Math.round(detail.used_bytes / capBytes * 100) + "%" : fmtBytes(detail.used_bytes)} sub={capBytes ? tf("account.storage.used", { used: (detail.used_bytes / 1e6).toLocaleString(getLang(), { maximumFractionDigits: 1 }), max: capBytes / 1e6 }) : null} ring={capBytes ? detail.used_bytes / capBytes : null} />
       <Tile label={t("admin.tile.devices")} value={String(detail.devices.length)} sub={tf("admin.tile.of", { n: detail.device_limit })} ring={detail.devices.length / detail.device_limit} delay={40} />
@@ -705,7 +889,7 @@
           <div class="blk">
             <Icon name="circle-alert" size={14} color={blk.reason === "abuse_block" || blk.reason === "login_lockout" ? "var(--danger)" : "#e5a93b"} />
             <span class="badge sm" class:bad={blk.reason === "abuse_block" || blk.reason === "login_lockout"} class:warn={blk.reason === "rate_limited" || blk.reason === "youtube_limit"}>{blockLabel(blk.reason)}</span>
-            <span class="dm">{#if blk.scope}{blk.scope} · {/if}{blk.hits}× · {fmtLeft(blk.expires_at)}</span>
+            <span class="dm">{fmtLeft(blk.expires_at)} · {blk.hits}×</span>
             {#if blk.clearable && may}<Button kind="text" onclick={() => clearBlock(blk.id)} disabled={busy}>{t("admin.blocks.clear")}</Button>{/if}
           </div>
         {/each}
@@ -723,7 +907,12 @@
                 <span class="sub">{d.platform} · {whenMs(d.last_seen, t, tf)}</span>
               </div>
               {#if d.app_version}<span class="badge sm mono">v{d.app_version}</span>{/if}
-              {#if may}<IconButton name="log-out" size={15} box={32} label={t("admin.signout.ok")} disabled={busy} onclick={() => signOutDevice(p, d)} />{/if}
+              {#if may}
+                <span class="devacts">
+                  <IconButton name="log-out" size={15} box={32} label={t("admin.signout.ok")} disabled={busy} onclick={() => signOutDevice(p, d)} />
+                  {#if !self}<IconButton name="ban" size={15} box={32} label={t("admin.ban.device")} disabled={busy} onclick={() => (ask = { mode: "ban", who: "device", handle: p.handle, device: d })} />{/if}
+                </span>
+              {/if}
             </div>
           {:else}
             <div class="na">{t("admin.people.no_devices")}</div>
@@ -734,22 +923,34 @@
         <section class="sec">
           <SectionTitle icon="sliders-horizontal" title={t("nav.settings")} />
           <div class="card cbox">
-            <div class="lim">
-              <span class="ll">{t("admin.people.limit")}</span>
-              <IconButton name="minus" label={t("admin.people.fewer")} disabled={busy || detail.device_limit <= 1} onclick={() => setDevices(p, detail!.device_limit - 1)} />
-              <span class="lv mono">{detail.device_limit}</span>
-              <IconButton name="plus" label={t("admin.people.more")} disabled={busy || detail.device_limit >= 100} onclick={() => setDevices(p, detail!.device_limit + 1)} />
-              {#if detail.device_limit_set != null}<Button kind="text" onclick={() => setDevices(p, null)} disabled={busy}>{t("admin.people.default")}</Button>{/if}
+            <div class="opt">
+              <span class="lt"><span class="lname">{t("admin.people.limit")}</span><span class="linfo">{t("admin.person.devices.info")}</span></span>
+              <span class="ctl">
+                {#if detail.device_limit_set != null}<Button kind="text" onclick={() => setDevices(p, null)} disabled={busy}>{t("admin.people.default")}</Button>{/if}
+                <IconButton name="minus" label={t("admin.people.fewer")} disabled={busy || detail.device_limit <= 1} onclick={() => setDevices(p, detail!.device_limit - 1)} />
+                <span class="lv mono">{detail.device_limit}</span>
+                <IconButton name="plus" label={t("admin.people.more")} disabled={busy || detail.device_limit >= 100} onclick={() => setDevices(p, detail!.device_limit + 1)} />
+              </span>
             </div>
+            <div class="opt">
+              <span class="lt"><span class="lname">{t("admin.people.companion")}</span><span class="linfo">{t("admin.person.companion.info")}</span></span>
+              <Tog on={!detail.companion_blocked} onchange={(v) => { if (!busy) void setCompanion(p, v); }} label={t("admin.people.companion")} />
+            </div>
+            {#if graces}
+              <div class="opt">
+                <span class="lt"><span class="lname">{t("admin.person.grace")}</span><span class="linfo">{pGrace ? fmtLeft(pGrace.expires_at) : t("admin.person.grace.info")}</span></span>
+                {#if pGrace}
+                  <Button onclick={() => endGrace(pGrace)} disabled={busy}>{t("admin.grace.end")}</Button>
+                {:else}
+                  <Button onclick={() => (ask = { mode: "grace", handle: p.handle })} disabled={busy}>{t("admin.grace.give")}</Button>
+                {/if}
+              </div>
+            {/if}
             <div class="lim">
-              <span class="ll badges-label">{t("admin.people.badges")}</span>
+              <span class="lname badges-label">{t("admin.people.badges")}</span>
               {#each givenBadges as b (b)}
                 <Chip on={(detail.badges ?? []).includes(b)} onclick={() => { if (!busy) void toggleBadge(p, b); }}>{badgeLabel(b)}</Chip>
               {/each}
-            </div>
-            <div class="lim">
-              <span class="ll">{t("admin.people.companion")}</span>
-              <Tog on={!detail.companion_blocked} onchange={(v) => { if (!busy) void setCompanion(p, v); }} label={t("admin.people.companion")} />
             </div>
           </div>
         </section>
@@ -760,22 +961,107 @@
     {#if may}
       <section class="sec">
         <SectionTitle icon="user-round" title={t("sp.account")} />
-        <div class="card acts">
-          <Button icon="log-out" onclick={() => signOut(p)} disabled={busy || !detail.devices.length}>{t("admin.signout.ok")}</Button>
-          {#if detail.avatar}
-            <Button icon="rotate-ccw" onclick={() => resetProfile(p, { avatar: true })} disabled={busy}>{t("admin.profile.reset_avatar")}</Button>
+        <div class="card cbox">
+          <div class="opt">
+            <span class="lt"><span class="lname">{t("admin.person.signout")}</span><span class="linfo">{t("admin.person.signout.info")}</span></span>
+            <Button icon="log-out" onclick={() => signOut(p)} disabled={busy || !detail.devices.length}>{t("admin.signout.ok")}</Button>
+          </div>
+          {#if detail.avatar || detail.banner}
+            <div class="opt">
+              <span class="lt"><span class="lname">{t("admin.person.pictures")}</span><span class="linfo">{t("admin.person.pictures.info")}</span></span>
+              <span class="ctl">
+                {#if detail.avatar}<Button icon="rotate-ccw" onclick={() => resetProfile(p, { avatar: true })} disabled={busy}>{t("admin.profile.reset_avatar")}</Button>{/if}
+                {#if detail.banner}<Button icon="rotate-ccw" onclick={() => resetProfile(p, { banner: true })} disabled={busy}>{t("admin.profile.reset_banner")}</Button>{/if}
+              </span>
+            </div>
           {/if}
-          {#if detail.banner}
-            <Button icon="rotate-ccw" onclick={() => resetProfile(p, { banner: true })} disabled={busy}>{t("admin.profile.reset_banner")}</Button>
-          {/if}
-          {#if detail.banned}
-            <Button icon="ban" onclick={() => unban(p.handle)} disabled={busy}>{t("admin.unban")}</Button>
-          {:else}
-            <Button kind="danger" icon="ban" onclick={() => ban(p)} disabled={busy}>{t("admin.ban.ok")}</Button>
+          {#if detail.banned || hasDeviceBan(p) || !self}
+            <div class="opt">
+              <span class="lt"><span class="lname">{t("admin.person.ban")}</span><span class="linfo">{t(detail.banned ? "admin.person.banned.info" : "admin.person.ban.info")}</span></span>
+              <span class="ctl">
+                {#if detail.banned || hasDeviceBan(p)}<Button onclick={() => unban(p.handle)} disabled={busy}>{t("admin.unban")}</Button>{/if}
+                {#if !detail.banned && !self}<Button kind="danger" icon="ban" onclick={() => (ask = { mode: "ban", who: "account", handle: p.handle })} disabled={busy}>{t("admin.ban.ok")}</Button>{/if}
+              </span>
+            </div>
           {/if}
         </div>
       </section>
     {/if}
+    {@render ownerCard([
+      [t(detail.admin ? "admin.owner.unrole" : "admin.owner.role"), `glyph accounts admin ${p.handle}${detail.admin ? " --off" : ""}`],
+      [t("admin.owner.delete"), `glyph accounts delete ${p.handle} --dry-run`],
+    ])}
+  {/if}
+{/snippet}
+
+{#snippet ownerCard(commands: [string, string][])}
+  {#if commands.length}
+    <section class="sec">
+      <SectionTitle icon="lock" title={t("admin.owner")} />
+      <div class="card list">
+        {#each commands as [label, cmd] (cmd)}
+          <button class="cmd" onclick={() => copyCommand(cmd)}>
+            <span class="lt"><span class="lname">{label}</span><span class="linfo mono">{cmd}</span></span>
+            <Icon name="copy" size={15} color="var(--dim)" />
+          </button>
+        {/each}
+      </div>
+      <div class="note">{t("admin.owner.note")}</div>
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet statusBody()}
+  {#if notices.length}
+    <div class="lines">
+      {#each notices as n (n.text)}
+        <div class="nrow">
+          <Icon name={n.icon} size={17} color={n.bad ? "var(--danger)" : "#e5a93b"} />
+          <span class="nt">{n.text}</span>
+          {#if n.to}{@render more(t("admin.now.view"), n.to)}{/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+  <div class="lines">
+    {#if status}<div class="kv"><span>{t("admin.status.version")}</span><span class="mono">{status.server_version}</span></div>{/if}
+    {#if stats && (!stats.companion_enabled || helper)}
+      <div class="kv">
+        <span>{t("admin.status.helper")}</span>
+        <span class="st"><span class="dot" class:ok={stats.companion_enabled && !helperDown} class:bad={helperDown}></span>{t(!stats.companion_enabled ? "admin.status.off" : helperDown ? "admin.status.down" : "admin.status.ready")}</span>
+      </div>
+    {/if}
+    {#each status?.providers ?? [] as p (p.id)}
+      <div class="kv">
+        <span>{p.name}</span>
+        <span class="st"><span class="dot" class:ok={p.enabled && !p.skipped} class:warn={p.enabled && p.skipped}></span>{t(p.enabled ? (p.skipped ? "admin.status.paused" : "admin.status.ready") : p.needs_key ? "admin.status.no_key" : "admin.status.off")}</span>
+      </div>
+    {/each}
+  </div>
+  <div class="lines">
+    <div class="kv"><span>{tf("admin.jams", { n: jams.length })}</span></div>
+    {#each rooms as j (j.n)}
+      <div class="kv"><span class="dimmed">{tf("admin.jams.room", { n: j.n })}</span><span>{fmtJamDur(j.created_at, nowTick)}</span></div>
+    {/each}
+  </div>
+  {#if uptime}<div class="note">{uptime}</div>{/if}
+{/snippet}
+
+{#snippet spaceBody()}
+  {#if st}
+    <Donut size={128} slices={space} total={fmtBytes(used)} />
+    <div class="caps">
+      {#if st.audio_cap_bytes}<span>{tf("admin.space.songs_cap", { used: fmtBytes(st.audio_bytes), cap: fmtBytes(st.audio_cap_bytes) })}</span>{/if}
+      {#if st.db_cap_bytes}<span>{tf("admin.space.db_cap", { used: fmtBytes(st.db_bytes), cap: fmtBytes(st.db_cap_bytes) })}</span>{/if}
+    </div>
+  {:else}
+    <div class="na">{t("admin.space.unknown")}</div>
+  {/if}
+  <h3 class="dh">{t("admin.people_space")}</h3>
+  {#if perPerson.length}
+    <Donut size={128} slices={perPerson} total={fmtBytes(personTotal)} />
+  {:else}
+    <div class="na">{t("admin.people_space.none")}</div>
   {/if}
 {/snippet}
 
@@ -793,6 +1079,16 @@
         {#if set}<Button kind="text" onclick={() => pick(ch, null)} disabled={busy}>{t("admin.versions.unpin")}</Button>{/if}
       </div>
     {/each}
+    <div class="card chan">
+      <span class="ct">
+        <span class="cl"><Icon name="history" size={16} color="var(--accent)" />{t("admin.versions.min")}</span>
+        <span class="minrow">
+          <Field bind:value={minDraft} width={110} placeholder={t("admin.versions.every")} label={t("admin.versions.min")} onenter={saveMin} />
+          {#if minTyped !== (limits?.min_app_version ?? "")}<Button kind="primary" disabled={busy || !minOk} onclick={saveMin}>{t("admin.save")}</Button>{/if}
+        </span>
+        <span class="cs">{t("admin.limit.min_version.info")}</span>
+      </span>
+    </div>
   </div>
 {/snippet}
 
@@ -801,7 +1097,7 @@
     <SectionTitle icon="badge-check" title={tf("admin.badges", { n: list.length })}>
       <IconButton name="plus" label={t("admin.badges.add")} disabled={busy} onclick={() => editBadge(null)} />
     </SectionTitle>
-    <div class="card list">
+    <div class="list flat">
       {#each list as b (b.id)}
         {@const accent = b.color || (b.builtin ? "#88baff" : "#62d9bc")}
         <div class="brow">
@@ -825,31 +1121,16 @@
   </section>
 {/snippet}
 
-{#snippet jamsCard()}
+{#snippet blocksCard()}
   <section class="sec">
-    <div class="ch row">
-      <SectionTitle icon="radio" title={tf("admin.jams", { n: jams.length })} />
-      {#if jams.length}<FilterButton value={jamFilter} options={JAM_FILTERS} onpick={(v) => (jamFilter = v)} />{/if}
-    </div>
-    <div class="card cbox rooms">
-      {#each shownJams as j (j.n)}
-        <div class="kv"><span>{tf("admin.jams.room", { n: j.n })}</span><span class="mono">{fmtJamDur(j.created_at, nowTick)}</span></div>
-      {:else}
-        <div class="na">{jams.length ? t("admin.filter.none") : t("admin.jams.none")}</div>
-      {/each}
-    </div>
-  </section>
-{/snippet}
-
-{#snippet blocksCard(max: number)}
-  <section class="sec">
-    <SectionTitle icon="circle-alert" title={tf("admin.blocks", { n: blocks.length })} />
+    <SectionTitle icon="circle-alert" title={tf("admin.blocks", { n: liveBlocks.length })} />
+    <div class="note">{t("admin.blocks.note")}</div>
     <div class="card cbox">
-      {#each blocks.slice(0, max) as b (b.id)}
+      {#each liveBlocks as b (b.id)}
         <div class="ban">
           <span class="lt">
             <span class="bl">{b.label}</span>
-            <span class="bm">{#if b.scope}{b.scope} · {/if}{b.hits}× · {fmtLeft(b.expires_at)}</span>
+            <span class="bm">{fmtLeft(b.expires_at)} · {b.hits}×</span>
           </span>
           <span class="badge sm" class:bad={b.reason === "abuse_block" || b.reason === "login_lockout"} class:warn={b.reason === "rate_limited" || b.reason === "youtube_limit"}>{blockLabel(b.reason)}</span>
           {#if b.clearable}<Button kind="text" onclick={() => clearBlock(b.id)} disabled={busy}>{t("admin.blocks.clear")}</Button>{/if}
@@ -861,16 +1142,19 @@
   </section>
 {/snippet}
 
-{#snippet bansCard(max: number)}
+{#snippet bansCard()}
   <section class="sec">
-    <SectionTitle icon="ban" title={tf("admin.bans", { n: banRows.length })} />
+    <SectionTitle icon="ban" title={tf("admin.bans", { n: banRows.length })}>
+      <Button icon="plus" onclick={() => (ask = { mode: "ban", who: "ip" })} disabled={busy}>{t("admin.bans.add")}</Button>
+    </SectionTitle>
+    <div class="note">{t("admin.bans.note")}</div>
     <div class="card cbox">
-      {#each banRows.slice(0, max) as row (row.key)}
+      {#each banRows as row (row.key)}
         {@const b = row.ban}
         <div class="ban">
           <span class="lt">
-            <span class="bl">{(b.kind === "account" ? b.label : b.label?.split(" / ")[0]) ?? `${b.kind} ${b.value.slice(0, 12)}`}</span>
-            <span class="bm">{#if row.extra > 0}{tf("admin.bans.devices", { n: row.extra })} · {/if}{b.expires_at ? tf("admin.bans.until", { d: new Date(b.expires_at).toLocaleDateString() }) : t("admin.bans.forever")}</span>
+            <span class="bl">{(b.kind === "account" ? b.label : b.label?.split(" / ")[0]) ?? (b.kind === "ip" ? b.value : `${b.kind} ${b.value.slice(0, 12)}`)}</span>
+            <span class="bm">{#if row.extra > 0}{tf("admin.bans.devices", { n: row.extra })} · {/if}{b.expires_at ? tf("admin.bans.until", { d: new Date(b.expires_at).toLocaleDateString() }) : t("admin.bans.forever")}{#if b.reason}{" · "}{b.reason}{/if}</span>
           </span>
           <Button kind="text" onclick={() => unban(row.target)} disabled={busy}>{t("admin.unban")}</Button>
         </div>
@@ -881,88 +1165,95 @@
   </section>
 {/snippet}
 
-{#snippet cacheCard()}
+{#snippet gracesCard(list: Grace[])}
   <section class="sec">
-    <SectionTitle icon="database" title={t("admin.cache")}>
-      <Button kind="danger" icon="trash-2" onclick={clearCache} disabled={busy}>{t("admin.cache.clear")}</Button>
+    <SectionTitle icon="hourglass" title={tf("admin.grace", { n: list.length })}>
+      <Button icon="plus" onclick={() => (ask = { mode: "grace" })} disabled={busy}>{t("admin.grace.add")}</Button>
     </SectionTitle>
-    <div class="tiles">
-      {#if stats?.cache}
-        <Tile label={t("admin.cache.entries")} value={stats.cache.entries.toLocaleString(getLang())} />
-        {#if hitRate != null}
-          <Tile label={t("admin.cache.hits")} value={Math.round(hitRate * 100) + "%"} ring={hitRate} delay={40} />
-        {/if}
-      {/if}
-      {#if st?.audio_files != null}
-        <Tile label={t("admin.cache.songs")} value={st.audio_files.toLocaleString(getLang())} sub={fmtBytes(st.audio_bytes)} delay={80} />
-      {/if}
+    <div class="note">{t("admin.grace.note")}</div>
+    <div class="card cbox">
+      {#each list as g (g.id)}
+        <div class="ban">
+          <span class="lt">
+            <span class="bl">{g.label ?? g.value}</span>
+            <span class="bm">{fmtLeft(g.expires_at)}{#if g.note}{" · "}{g.note}{/if}</span>
+          </span>
+          <Button kind="text" onclick={() => endGrace(g)} disabled={busy}>{t("admin.grace.end")}</Button>
+        </div>
+      {:else}
+        <div class="na">{t("admin.grace.none")}</div>
+      {/each}
     </div>
   </section>
 {/snippet}
 
-{#snippet settingsRows()}
-  {#if draft}
-    <div class="two settings">
-      {#each groups as group (group.title)}
-        <section class="sec">
-          <SectionTitle icon={group.icon} title={t(group.title)} />
-          <div class="card list">
-            {#each group.flags as [key, suffix] (key)}
-              {@const label = `admin.limit.${suffix}`}
-              <div class="lrow">
-                <span class="lt"><span class="lname">{t(label)}</span><span class="linfo">{t(`${label}.info`)}</span></span>
-                <Tog on={draft[key]} onchange={(v) => (draft![key] = v)} label={t(label)} />
-              </div>
-            {/each}
-            {#each group.numbers as [key, suffix] (key)}
-              {@const label = `admin.limit.${suffix}`}
-              <div class="lrow">
-                <span class="lt"><span class="lname">{t(label)}</span><span class="linfo">{t(`${label}.info`)}</span></span>
-                <Field value={String(draft[key] ?? "")} width={84} oninput={(v) => num(key, v)} label={t(label)} />
-              </div>
-            {/each}
-            {#if group.title === "account.storage" && draft.cloudflare}
-              <div class="lrow">
-                <span class="lt"><span class="lname">{t("admin.limit.cf_plan")}</span><span class="linfo">{cfInfo}</span></span>
-                <Segmented value={draft.cloudflare_plan ?? "auto"} options={cfOptions} onpick={(v) => (draft!.cloudflare_plan = v)} />
-              </div>
-            {/if}
-            {#if group.title === "sp.sub.general"}
-              <div class="lrow">
-                <span class="lt"><span class="lname">{t("admin.limit.min_version")}</span><span class="linfo">{t("admin.limit.min_version.info")}</span></span>
-                <Field value={draft.min_app_version ?? ""} width={84} oninput={(v) => (draft!.min_app_version = v.trim() || null)} label={t("admin.limit.min_version")} />
-              </div>
-            {/if}
-          </div>
-        </section>
-      {/each}
+{#snippet line(label: string, info: string, wrong: string | null, control: Snippet)}
+  <div class="set">
+    <div class="sl">
+      <span class="sn">{label}</span>
+      <span class="linfo" class:wrong={!!wrong}>{wrong ?? info}</span>
     </div>
-    {#if dirty}
-      <div class="lfoot" transition:slide={{ duration: 150 }}>
-        <Button kind="text" disabled={busy} onclick={() => (draft = limits ? { ...limits } : null)}>{t("admin.reset")}</Button>
-        <Button kind="primary" disabled={busy} onclick={saveLimits}>{t("admin.save")}</Button>
-      </div>
+    {@render control()}
+  </div>
+{/snippet}
+
+{#snippet numberLine(label: string, value: number, min: number, max: number, set: (n: number) => void)}
+  <!-- "Song cache (GB)": the unit goes next to the number. -->
+  {@const parts = /^(.*) \(([^()]+)\)$/.exec(t(label))}
+  {#snippet control()}
+    <span class="sv">
+      {#if parts}<span class="su">{parts[2]}</span>{/if}
+      <Field value={String(value)} width={84} oninput={(v) => set(digits(v))} label={t(label)} onenter={saveSettings} />
+    </span>
+  {/snippet}
+  {@render line(parts?.[1] ?? t(label), t(`${label}.info`),
+    outside(value, min, max) ? tf("admin.limit.range", { min: min.toLocaleString(getLang()), max: max.toLocaleString(getLang()) }) : null, control)}
+{/snippet}
+
+{#snippet settingLine(row: SettingRow)}
+  {#if draft}
+    {#if "flag" in row}
+      {@const label = `admin.limit.${row.text}`}
+      {#snippet control()}<Tog on={draft![row.flag]} onchange={(v) => (draft![row.flag] = v)} label={t(label)} />{/snippet}
+      {@render line(t(label), t(`${label}.info`), null, control)}
+    {:else if "num" in row}
+      {@render numberLine(`admin.limit.${row.text}`, draft[row.num], row.min, row.max, (n) => (draft![row.num] = n))}
+    {:else if row.special === "devices"}
+      {#if devicesDraft != null}{@render numberLine("admin.limit.devices", devicesDraft, 1, 100, (n) => (devicesDraft = n))}{/if}
+    {:else if draft.cloudflare}
+      {#snippet control()}<Segmented value={draft!.cloudflare_plan ?? "auto"} options={cfOptions} onpick={(v) => (draft!.cloudflare_plan = v)} />{/snippet}
+      {@render line(t("admin.limit.cf_plan"), cfInfo, null, control)}
     {/if}
   {/if}
 {/snippet}
 
-<div class="pg">
-  {#if !selected}
-    {#if !sub}<BackPill />{/if}
-    <div class="head">
-      {#if !app.compact}
+{#snippet topicRow(g: Group)}
+  <button class="trow" onclick={() => openTopic(g)}>
+    <span class="sq" style:background={g.color}><Icon name={g.icon} size={17} color="#fff" /></span>
+    <span class="tn">{t(g.title)}</span>
+    <span class="ts trunc">{summary(g.id)}</span>
+    <Icon name="chevron-right" size={16} color="var(--faint)" />
+  </button>
+{/snippet}
+
+<div class="pg" class:home={!sub && !selected}>
+  {#if !app.compact || !selected}
+    {#if !app.compact && !selected}
+      <div class="head">
         <div class="name">
-          <SectionTitle heading title={t("admin.title")} />
+          <SectionTitle heading title={t(ADMIN_TITLES[sub])} />
           {#if admin.me}<span class="badge">{admin.me.owner ? t("admin.role.owner") : tf("admin.role.admin", { handle: admin.me.handle ?? "" })}</span>{/if}
         </div>
-      {/if}
-      <div class="hr">
-        {#if admin.on}<Segmented value={sub} options={sectionOptions} onpick={go} stretch={app.compact} />{/if}
-        {#if !app.compact}
-          <IconButton name="refresh-cw" label={t("admin.refresh")} onclick={() => { if (!admin.on && app.account?.handle) admin.refresh(app.account.handle); else admin.reload++; }} disabled={loading} />
-        {/if}
+        <IconButton name="refresh-cw" label={t("admin.refresh")} onclick={() => { if (!admin.on && app.account?.handle) admin.refresh(app.account.handle); else admin.reload++; }} disabled={loading} />
       </div>
-    </div>
+    {/if}
+    {#if admin.on}
+      <nav class="tabs" bind:this={tabs} use:fadeEdges={{ axis: "x", active: app.compact }} aria-label={t("admin.title")}>
+        {#each sectionOptions as o (o.value)}
+          <button class="tab" aria-current={o.value === sub ? "page" : undefined} onclick={() => go(o.value)}>{o.label}</button>
+        {/each}
+      </nav>
+    {/if}
   {/if}
 
   {#if !admin.on && (admin.pending || app.backendState.kind === "connecting")}
@@ -979,31 +1270,51 @@
   {:else if stats && sub === "people"}
     <!-- ---- all people -->
     <section class="sec">
-      <SectionTitle icon="users" title={tf("admin.people", { n: shown.length })}>
-        <FilterButton value={peopleFilter} options={PEOPLE_FILTERS} onpick={(v) => (peopleFilter = v)} />
-      </SectionTitle>
-      <Field bind:value={query} placeholder={t("admin.people.search")} icon="search" width="100%" mono={false} />
-      <div class="card list">
-        {#each shown as p (p.id)}
+      <div class="find">
+        <Field bind:value={query} placeholder={t("admin.people.search")} icon="search" width="100%" height={40} mono={false} />
+        <FilterButton value={peopleSort} options={PEOPLE_SORTS} onpick={(v) => (peopleSort = v)} title={t("admin.sort.title")} />
+      </div>
+      <div class="chips">
+        {#each PEOPLE_FILTERS as f (f.value)}
+          <Chip on={peopleFilter === f.value} onclick={() => (peopleFilter = f.value)}>{t(`admin.filter.${f.value}`)}<span class="cn">{f.n}</span></Chip>
+        {/each}
+      </div>
+      <div class="list flat">
+        {#each visible as p (p.id)}
           {@render person(p)}
         {:else}
           <div class="na pad">{query ? t("admin.people.no_match") : peopleFilter !== "all" ? t("admin.filter.none") : t("admin.people.none")}</div>
         {/each}
       </div>
+      {#if visible.length < shown.length}
+        <div class="showmore"><Button onclick={() => pages++}>{tf("admin.people.show_more", { n: Math.min(PAGE, shown.length - visible.length) })}</Button></div>
+      {/if}
     </section>
-    <div class="two">
-      {@render blocksCard(100)}
-      {@render bansCard(100)}
+  {:else if stats && sub === "access"}
+    <!-- ---- automatic limits, bans, exceptions -->
+    <div class="two access">
+      {@render blocksCard()}
+      {@render bansCard()}
+      {#if graces}{@render gracesCard(liveGraces)}{/if}
     </div>
+  {:else if stats && sub === "badges"}
     {#if badgeList}{@render badgesCard(badgeList)}{/if}
   {:else if stats && sub === "settings"}
     <!-- ---- all settings -->
-    {@render settingsRows()}
-    {@render cacheCard()}
+    {#if limits}
+      <div class="topics">
+        {#each GROUPS as g (g.id)}{@render topicRow(g)}{/each}
+        <div class="trow plain">
+          <span class="sq" style:background="#9085e9"><Icon name="bot" size={17} color="#fff" /></span>
+          <span class="tn">{t("admin.limit.mcp")}<span class="linfo">{t("admin.limit.mcp.info")}</span></span>
+          <Tog on={limits.mcp_relay} onchange={(v) => { if (!busy) void patchLimits({ mcp_relay: v }); }} label={t("admin.limit.mcp")} />
+        </div>
+        {@render topicRow(MORE)}
+      </div>
+    {/if}
   {:else if stats && sub === "versions"}
     <!-- ---- version manager -->
     <section class="sec">
-      <SectionTitle icon="github" title={t("admin.versions")} />
       {@render chans()}
       <div class="note">{t("admin.versions.note")}</div>
     </section>
@@ -1011,7 +1322,7 @@
       <SectionTitle icon="list-music" title={t("sp.link.releases")}>
         <FilterButton value={relFilter} options={REL_FILTERS} onpick={(v) => (relFilter = v)} />
       </SectionTitle>
-      <div class="card list">
+      <div class="list flat">
         {#each shownReleases as r (r.version)}
           {@const isStable = (limits?.stable_app_version ?? newestStable) === r.version}
           {@const isLatest = (limits?.latest_app_version ?? newest) === r.version}
@@ -1040,72 +1351,92 @@
     </section>
   {:else if stats}
     <!-- ---- overview -->
-    <div class="tiles">
-      <Tile label={t("admin.tile.accounts")} value={String(acc?.accounts ?? total)} ring={stats.max_accounts ? (acc?.accounts ?? total) / stats.max_accounts : null} sub={stats.max_accounts ? tf("admin.tile.of", { n: stats.max_accounts }) : t("admin.tile.no_cap")} />
-      <Tile label={t("admin.tile.active")} value={String(acc?.active_1d ?? 0)} ring={acc?.accounts ? acc.active_1d / acc.accounts : null} sub={tf("admin.tile.active_sub", { w: acc?.active_7d ?? 0, m: acc?.active_30d ?? 0 })} delay={40} />
-      {#if stats.guests_1d != null}
-        <Tile label={t("admin.tile.guests")} value={`≈ ${stats.guests_1d.toLocaleString(getLang())}`} sub={t("admin.tile.guests_sub")} delay={60} />
-      {/if}
-      <Tile label={t("admin.tile.devices")} value={String(acc?.devices ?? 0)} sub={tf("admin.bans", { n: stats.bans })} delay={80} />
-      <Tile label={t("admin.tile.space")} value={st ? fmtBytes(used) : "–"} sub={uptime ?? (st?.audio_files != null ? tf("admin.tile.files", { n: st.audio_files }) : null)} delay={120} />
-    </div>
-
-    <div class="dashboard">
-      <div class="stack">
-        <div class="card cbox">
-          <div class="ch row">
-            <SectionTitle icon="chart-column" title={t("admin.history")} />
-            <Segmented value={metric} options={metricOptions} onpick={(v) => (metric = v)} fill={app.compact} />
+    <div class="bento">
+      <section class="k hero">
+        <div class="htop">
+          <div>
+            <div class="big">{heroValue}</div>
+            <div class="klabel">{heroLabel}{#if growth > 0}{" · "}{t("admin.history")}: +{fmtMetric(growth)}{/if}</div>
           </div>
-          {#if series.values.length > 1}
-            <Trend height={128} days={series.days} values={series.values} fmt={fmtMetric} />
-          {:else}
-            <div class="na">{t("admin.history.soon")}</div>
-          {/if}
+          <Segmented value={metric} options={metricOptions} onpick={(v) => (metric = v)} />
         </div>
-        <section class="sec">
-          <SectionTitle icon="users" title={tf("admin.people", { n: total })}>
-            {@render more(t("admin.all"), "people")}
-          </SectionTitle>
-          <div class="card list">
-            {#each recent as p (p.id)}
-              {@render person(p)}
-            {:else}
-              <div class="na pad">{t("admin.people.none")}</div>
+        {#if series.values.length > 1}
+          <Trend bare height={170} days={series.days} values={series.values} fmt={fmtMetric} />
+        {:else}
+          <div class="na soon">{t("admin.history.soon")}</div>
+        {/if}
+      </section>
+      <button class="k pinkk" onclick={() => { peopleFilter = "today"; go("people"); }}>
+        <span class="klabel">{t("admin.tile.active")}</span>
+        <span class="mid">{acc?.active_1d ?? 0}</span>
+        <span class="ksub">{tf("admin.tile.active_sub", { w: acc?.active_7d ?? 0, m: acc?.active_30d ?? 0 })}</span>
+      </button>
+      <div class="k">
+        <span class="klabel">{t("admin.tile.devices")}</span>
+        <span class="mid">{acc?.devices ?? 0}</span>
+        {#if stats.guests_1d != null}<span class="ksub">{t("admin.tile.guests")}: ≈ {stats.guests_1d.toLocaleString(getLang())}</span>{/if}
+      </div>
+      <button class="k w2" onclick={() => (info = "space")}>
+        <span class="krow"><span class="klabel">{t("admin.tile.space")}</span><span class="kv2">{st ? fmtBytes(used) : "?"}{#if spaceCap}{" / "}{fmtBytes(spaceCap)}{/if}</span></span>
+        {#if spaceCap}<span class="kbar"><i class:full={used >= spaceCap * FULL} style:width="{Math.min(100, (used / spaceCap) * 100)}%"></i></span>{/if}
+      </button>
+      {#if stays.length}
+        <button class="k w4" onclick={() => (info = "stay")}>
+          <span class="krow"><span class="klabel">{t("admin.stay")}</span><Icon name="chevron-right" size={16} color="var(--faint)" /></span>
+          <span class="stays">
+            {#each stays as { label, s } (s.days)}
+              {@const share = stayShare(s)}
+              <span class="stay">
+                <span class="spct" class:none={share == null}>{share == null ? t("admin.stay.soon") : `${Math.round(share * 100)}%`}</span>
+                <span class="kbar"><i style:width="{(share ?? 0) * 100}%"></i></span>
+                <span class="ksub sfoot"><span>{label}</span>{#if share != null}<span>{tf("admin.stay.of", { n: s.stayed, m: s.of })}</span>{/if}</span>
+              </span>
             {/each}
-          </div>
-        </section>
-        {@render jamsCard()}
-      </div>
-      <div class="stack">
-        <div class="card cbox">
-          <div class="ch"><SectionTitle icon="hard-drive" title={t("admin.space.title")} /></div>
-          {#if st}
-            <Donut size={116} slices={space} total={fmtBytes(used)} />
-            <div class="caps">
-              {#if st.audio_cap_bytes}<span>{tf("admin.space.songs_cap", { used: fmtBytes(st.audio_bytes), cap: fmtBytes(st.audio_cap_bytes) })}</span>{/if}
-              {#if st.db_cap_bytes}<span>{tf("admin.space.db_cap", { used: fmtBytes(st.db_bytes), cap: fmtBytes(st.db_cap_bytes) })}</span>{/if}
-            </div>
-          {:else}
-            <div class="na">{t("admin.space.unknown")}</div>
-          {/if}
-        </div>
-        <div class="card cbox">
-          <div class="ch"><SectionTitle icon="users" title={t("admin.people_space")} /></div>
-          {#if perPerson.length}
-            <Donut size={116} slices={perPerson} total={fmtBytes(personTotal)} />
-          {:else}
-            <div class="na">{t("admin.people_space.none")}</div>
-          {/if}
-        </div>
-        {@render blocksCard(3)}
-        {@render bansCard(3)}
-      </div>
+          </span>
+        </button>
+      {/if}
+      <button class="k w2 krow" onclick={() => { peopleFilter = "all"; go("people"); }}>
+        <span class="faces">{#each recent as p (p.id)}{@render avatar(p)}{/each}</span>
+        <span class="kv2">{tf("admin.people.all", { n: total })}</span>
+      </button>
+      <button class="k w2 krow" onclick={() => (info = "status")}>
+        <span class="now"><span class="dot" class:ok={!notices.length} class:warn={notices.length && !notices.some((n) => n.bad)} class:bad={notices.some((n) => n.bad)}></span>
+          <span class="nt">{notices[0]?.text ?? t("admin.now.ok")}</span></span>
+        {#if notices.length > 1}<span class="badge">{notices.length}</span>{/if}
+        <Icon name="chevron-right" size={16} color="var(--faint)" />
+      </button>
     </div>
-
-    <div class="note">{admin.me?.owner ? t("admin.note.owner") : t("admin.note.admin")}</div>
   {/if}
 </div>
+
+{#if info}
+  <DetailDialog title={t(info === "space" ? "admin.space.title" : info === "stay" ? "admin.stay" : "admin.status")} close={() => (info = null)}>
+    <div class="dbody">{#if info === "space"}{@render spaceBody()}{:else if info === "stay"}<StayDetails {people} now={loadedAt} />{:else}{@render statusBody()}{/if}</div>
+  </DetailDialog>
+{/if}
+
+{#if topic}
+  <DetailDialog title={t(topic.title)} close={() => openTopic(null)}>
+    {#snippet leading()}<span class="sq" style:background={topic?.color}><Icon name={topic?.icon ?? "settings"} size={17} color="#fff" /></span>{/snippet}
+    <div class="dbody">
+      <div class="lines">
+        {#each topic.rows as row, i (i)}{@render settingLine(row)}{/each}
+        {#if topic.id === "more"}
+          {#snippet clear()}<Button onclick={clearCache} disabled={busy}>{t("admin.cache.clear")}</Button>{/snippet}
+          {@render line(t("admin.cache"), t("admin.cache.clear.body"), null, clear)}
+        {/if}
+      </div>
+      {#if topic.id === "more"}{@render ownerCard(ownerCommands)}{/if}
+    </div>
+    {#if topic.id !== "more" || draft?.cloudflare}
+      <div class="bfoot">
+        <span class="sp"></span>
+        <Button kind="text" onclick={() => openTopic(null)}>{t("common.cancel")}</Button>
+        <Button kind="primary" disabled={busy || invalid || !(limitsDirty || devicesDirty)} onclick={saveSettings}>{t("admin.save")}</Button>
+      </div>
+    {/if}
+  </DetailDialog>
+{/if}
 
 {#if badgeEdit}
   {@const edit = badgeEdit}
@@ -1145,22 +1476,112 @@
   </DetailDialog>
 {/if}
 
+{#if ask}
+  <AccessDialog {ask} {busy} close={() => (ask = null)} ban={saveBan} grace={saveGrace} />
+{/if}
+
 {#if frameDraft}
   {@const draft = frameDraft}
   <BadgeFrame image={draft.image} {busy} cancel={() => (frameDraft = null)} save={(png) => void setBadgeImage(draft.badge, true, png)} />
 {/if}
 
 <style>
-  .pg { display: flex; flex-direction: column; gap: 16px; container-type: inline-size; }
-  .dashboard { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
-  @container (max-width: 800px) {
-    .dashboard { grid-template-columns: minmax(0, 1fr); }
+  /* Like a playlist: a wash of colour at the top that runs out to nothing
+     (same steps as ListView's hero), everything below lies on the page. */
+  .pg { --card: rgba(255, 255, 255, .045); --faint: var(--dim); display: flex; flex-direction: column; gap: 18px; container-type: inline-size; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 0; border-radius: 14px 14px 0 0; background: linear-gradient(180deg, rgba(78, 110, 235, .34) 0%, rgba(78, 110, 235, .12) 58%, rgba(78, 110, 235, 0) 100%) 0 0 / 100% 300px no-repeat; }
+  /* The overview's cards stand on the page itself, solid. */
+  .pg.home { --card: #141416; background: none; }
+  :global(html.compact) .pg { margin: 0; padding: 0; background: none; border-radius: 0; }
+  .bento { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .k { position: relative; min-width: 0; padding: 20px 22px; border-radius: 22px; background: var(--card); display: flex; flex-direction: column; text-align: left; color: var(--text); overflow: hidden; animation: rise-in .3s var(--ease) both; transition: background-color .15s ease-out; }
+  button.k:hover { background: #1b1b1e; }
+  button.k:focus-visible, .trow:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hero { grid-column: span 2; grid-row: span 2; min-height: 326px; padding: 0; justify-content: space-between; }
+  .htop { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 22px 0 26px; }
+  .big { font-size: calc(58px * var(--k)); font-weight: 800; line-height: 1.05; letter-spacing: -.03em; }
+  .mid { margin-top: auto; padding-top: 26px; font-size: calc(46px * var(--k)); font-weight: 800; line-height: 1.1; letter-spacing: -.03em; }
+  .klabel { font-size: var(--md); font-weight: 500; color: var(--dim); }
+  .ksub { font-size: var(--xs); color: var(--dim); }
+  .pinkk, button.pinkk:hover { background: var(--accent); }
+  .pinkk, .pinkk .klabel, .pinkk .ksub { color: #000; }
+  button.pinkk:hover { filter: brightness(1.07); }
+  .w2 { grid-column: span 2; }
+  .w4 { grid-column: 1 / -1; }
+  .stays { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin-top: 14px; }
+  .stay { min-width: 0; display: flex; flex-direction: column; }
+  .sfoot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+  :global(html.compact) .sfoot { flex-direction: column; }
+  .stay .kbar { margin: 10px 0 9px; height: 8px; }
+  .spct { min-height: calc(40px * var(--k)); display: flex; align-items: flex-end; font-size: calc(34px * var(--k)); font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+  .spct.none { font-size: var(--md); font-weight: 600; letter-spacing: 0; color: var(--dim); }
+  :global(html.compact) .stays { gap: 14px; }
+  :global(html.compact) .spct { font-size: calc(26px * var(--k)); }
+  :global(html.compact) .spct.none { font-size: var(--sm); }
+  .krow { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+  .kv2 { font-size: var(--md); font-weight: 600; }
+  .k:has(.kbar) { justify-content: center; }
+  .find { display: flex; align-items: center; gap: 8px; }
+  .find > :global(.box) { flex: 1; }
+  .kbar { margin-top: 20px; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, .09); overflow: hidden; }
+  .kbar i { display: block; height: 100%; border-radius: 5px; background: var(--accent); transform-origin: left; animation: fillin .45s var(--ease) both; }
+  .kbar i.full { background: var(--danger); }
+  .faces { display: flex; }
+  .faces .av { position: relative; width: 42px; height: 42px; font-size: var(--md); background: #2a2a2e; box-shadow: 0 0 0 3px var(--card); }
+  .faces .av.adm { background: var(--accent); }
+  .faces .av + .av, .faces :global(.av + .av) { margin-left: -9px; }
+  .soon { padding: 0 26px 26px; }
+  @container (max-width: 760px) {
+    .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   }
+  :global(html.compact) .k:not(.hero) { padding: 16px 18px; }
+  :global(html.compact) .htop { padding: 18px 16px 0 18px; }
+  :global(html.compact) .hero { min-height: 290px; }
+  :global(html.compact) .faces .av { width: 36px; height: 36px; }
+  .topics { display: flex; flex-direction: column; padding: 4px 18px; border-radius: 16px; background: rgba(255, 255, 255, .045); animation: rise-in .3s var(--ease) both; }
+  .trow { display: flex; align-items: center; gap: 15px; min-height: 60px; padding: 8px 0; border-radius: 8px; text-align: left; color: var(--text); }
+  .trow + .trow { border-top: 1px solid rgba(255, 255, 255, .06); border-radius: 0; }
+  button.trow:hover .ts { color: var(--text); }
+  .sq { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; }
+  .tn { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: calc(15.5px * var(--k)); font-weight: 500; }
+  .ts { max-width: 55%; font-size: var(--md); color: var(--dim); transition: color .12s; }
+  .tab { flex: none; height: 36px; padding: 0 16px; border-radius: 9px; background: rgba(255, 255, 255, .08); font-size: var(--md); font-weight: 500; color: var(--text); white-space: nowrap; transition: background-color .15s ease-out, color .15s ease-out; }
+  .tab:hover { background: rgba(255, 255, 255, .14); }
+  .tab[aria-current] { background: var(--text); color: rgb(var(--ink-inv)); font-weight: 600; }
+  .dbody { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 20px; display: flex; flex-direction: column; gap: 16px; --card: rgba(255, 255, 255, .05); }
+  .dbody:has(+ .bfoot) { padding-bottom: 0; }
+  .dh { margin: 6px 0 0; font-size: var(--md); font-weight: 600; }
+  .lines { padding: 2px 14px; border-radius: 12px; background: rgba(255, 255, 255, .045); }
+  .lines > :global(* + *) { border-top: 1px solid rgba(255, 255, 255, .06); }
+  .lines .kv { align-items: center; min-height: 40px; color: var(--text); }
+  .dimmed { color: var(--dim); }
   .tiles :global(.tile) { padding: 11px 14px; gap: 3px; }
   .tiles :global(.v) { font-size: calc(23px * var(--k)); }
   .tiles :global(.ring) { width: 28px; height: 28px; }
   .prow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  :global(html.compact) .head > .hr:has(:global(.seg)) { width: 100%; }
+  .tabs { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  :global(html.compact) .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; margin-inline: -16px; padding-inline: 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips :global(.chip:not(.on)), .lim :global(.chip:not(.on)) { background: #202024; }
+  .cn { margin-left: 6px; opacity: .55; }
+  :global(html.compact) .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(16px * -1); padding-inline: 16px; }
+  .showmore { display: flex; justify-content: center; }
+  .now { min-width: 0; display: flex; align-items: center; gap: 12px; font-size: var(--md); font-weight: 600; }
+  .nrow { display: flex; align-items: center; gap: 11px; min-height: 40px; font-size: var(--sm); }
+  .nt { flex: 1; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+  .st { display: inline-flex; align-items: center; gap: 8px; color: var(--text); }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .22); }
+  .dot.ok { background: #3fbf7f; }
+  .dot.warn { background: #e5a93b; }
+  .dot.bad { background: var(--danger); }
+  .opt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 38px; }
+  .opt > .lt { flex: 1 1 170px; }
+  .ctl { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .devacts { flex: none; display: inline-flex; }
+  .cmd { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 10px; border-radius: 8px; text-align: left; transition: background-color .12s ease-out; }
+  .cmd:hover { background: rgba(var(--ink), .05); }
+  .cmd:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .linfo.mono { overflow-wrap: anywhere; }
+  .minrow { display: flex; align-items: center; gap: 8px; }
   .count { color: var(--dim); font-size: var(--xs); white-space: nowrap; }
   .head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
   .hr { max-width: 100%; display: flex; align-items: center; gap: 8px; margin-left: auto; }
@@ -1169,22 +1590,20 @@
   :global(html.compact) .tiles :global(.tile) { min-width: calc(50% - 5px); }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px 12px; }
   .two > *, .sec { min-width: 0; }
-  .stack .rooms { max-height: 230px; overflow-y: auto; }
-  .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-  .settings .lt { overflow-wrap: anywhere; }
-  .stack .list { container-type: inline-size; }
+  .access :global(.row) { min-height: 32px; }
+  .set { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 7px 0; }
+  .sl { flex: 1; min-width: 0; }
+  .sn { display: flex; align-items: center; gap: 6px; font-size: var(--md); color: var(--text); overflow-wrap: anywhere; }
+  .linfo.wrong { color: var(--danger); }
+  .sv { flex: none; display: flex; align-items: center; gap: 8px; }
+  .su { font-size: var(--sm); color: var(--dim); white-space: nowrap; }
   @container (max-width: 490px) {
     .prow .track { display: none; }
     .prow .sub { white-space: normal; }
   }
   :global(html.compact) .two { grid-template-columns: minmax(0, 1fr); }
-  .card { background: var(--card); border-radius: 12px; }
+  .card { background: var(--card); border-radius: 16px; }
   .cbox { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; animation: rise-in .3s var(--ease) both; }
-  .ch :global(.sec) { font-size: var(--md); }
-  .stack .sec, .stack .sec .ch { min-width: 0; }
-  .stack .sec :global(h2) { font-size: var(--md); }
-  .ch.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  :global(html.compact) .cbox .ch.row :global(.seg) { width: 100%; }
   .sec { display: flex; flex-direction: column; gap: 8px; }
   .more-link { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
   .more-link:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
@@ -1192,6 +1611,8 @@
   .na { font-size: var(--sm); color: var(--faint); }
   .na.pad { padding: 14px 10px; }
   .list { display: flex; flex-direction: column; gap: 1px; padding: 5px; }
+  /* Rows line up with the page, their hover reaches a little past it. */
+  .list.flat { padding: 0; margin-inline: -8px; }
   .identity { display: flex; align-items: center; gap: 18px; min-width: 0; }
   .covered { position: relative; isolation: isolate; overflow: hidden; border-radius: 12px; background: var(--bg); padding: 16px 18px; }
   .cover { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; mask-image: linear-gradient(100deg, transparent, #0002 45%, #000); }
@@ -1203,7 +1624,6 @@
   .profile-tiles :global(.v) { overflow-wrap: anywhere; }
   .profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 18px; }
   .profile-grid .sec { min-width: 0; }
-  .acts { padding: 14px 16px; }
   :global(html.compact) .identity { gap: 12px; }
   :global(html.compact) .covered { padding: 16px; }
   :global(html.compact) .cover { opacity: .46; }
@@ -1248,18 +1668,15 @@
   :global(html.compact) .prow .sub { white-space: normal; }
   .ll { font-size: var(--sm); color: var(--dim); margin-right: 4px; }
   .lv { width: 24px; text-align: center; font-size: var(--sm); }
-  .acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .lrow { display: flex; align-items: center; gap: 16px; min-height: 50px; padding: 5px 9px; }
   .lt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .lname { font-size: var(--md); color: var(--text); }
   .linfo { font-size: var(--xs); color: var(--faint); }
-  .lfoot { position: sticky; bottom: 8px; z-index: 1; background: var(--bg); border-radius: 12px; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 10px; }
   .kv { gap: 12px; display: flex; justify-content: space-between; font-size: var(--sm); color: var(--dim); }
   .kv .mono { color: var(--text); }
   .ban { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--sm); }
   .ban .lt { flex-basis: 110px; overflow-wrap: anywhere; }
   .bl { min-width: 0; color: var(--text); }
-  .bm { flex: none; font-size: var(--xs); color: var(--faint); }
+  .bm { font-size: var(--xs); color: var(--faint); }
   .chans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 10px; }
   .chan { min-width: 0; padding: 11px 14px; display: flex; align-items: center; gap: 8px; animation: rise-in .3s var(--ease) both; }
   .ct { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }

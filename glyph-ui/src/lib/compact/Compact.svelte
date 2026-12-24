@@ -59,7 +59,7 @@
   import { installCompactLongPress, phone, quietWhileMoving } from "./cstate.svelte";
   import { ARM, pull, pullRefresh } from "./pull-refresh.svelte";
   import { restoreScrollPosition } from "../state/list-nav.svelte";
-  import { admin } from "../admin/admin.svelte";
+  import { admin, ADMIN_TITLES } from "../admin/admin.svelte";
   import { statsState } from "../pages/stats/stats.svelte";
   // The drawer's "Server" entry is ready before the drawer opens.
   $effect(() => admin.check(app.account?.handle, app.backendState.kind === "ready"));
@@ -69,6 +69,37 @@
   const glassDock = $derived(glassActive());
   const mini = popupMotion();
   const showMini = $derived(!!app.player.current && (!glassDock || mini.visible));
+
+  // Building the bar on the first tap cost the frames its animation starts
+  // with. Build it while the phone is idle and keep it folded without a box.
+  let miniWarm = $state(false);
+  $effect(() => {
+    if (miniWarm || !glassDock || side || !app.player.current) return;
+    if (typeof requestIdleCallback !== "function") {
+      const id = setTimeout(() => (miniWarm = true), 1500);
+      return () => clearTimeout(id);
+    }
+    const id = requestIdleCallback(() => (miniWarm = true), { timeout: 4000 });
+    return () => cancelIdleCallback(id);
+  });
+
+  // Only the parts that move get the two values. Inherited from the wrapper
+  // they made the browser restyle the whole bar in every frame.
+  let miniEl = $state<HTMLElement>();
+  $effect(() => {
+    if (!miniEl) return;
+    const inset = Math.max(0, 1 - mini.width);
+    const fold = String(inset), reveal = String(mini.content);
+    // Shorten the material and the tint. A clip on the bar would turn its blur off.
+    for (const el of miniEl.querySelectorAll<HTMLElement>('[data-part="mini-bar"], .tint')) {
+      el.style.setProperty("--rg-inset", inset ? `0 0 0 calc((100% - 64px) * ${inset})` : "");
+      el.style.setProperty("--rg-round", inset ? `${22 + inset * 10}px` : "");
+    }
+    for (const el of miniEl.querySelectorAll<HTMLElement>(".open, .tx, .acts, .prog, .in .cv")) {
+      el.style.setProperty("--mini-fold", fold);
+      el.style.setProperty("--mini-reveal", reveal);
+    }
+  });
 
   function setMini(open: boolean) {
     if (!fx.reduce) quietWhileMoving(open ? 690 : 600);
@@ -271,7 +302,7 @@
     : app.view === "local" ? t("local.title")
     : app.view === "notifications" ? t("notif.title")
     : app.view === "plugin" ? ((pl.ui.views ?? []).find((v) => v.id === app.openPlugin)?.title || t("plugins.view.title"))
-    : app.view === "server" ? t({ "": "admin.title", people: "admin.people.title", settings: "admin.limits", versions: "admin.versions" }[admin.sub])
+    : app.view === "server" ? t(ADMIN_TITLES[admin.sub])
     : app.view === "artist" ? app.openArtist ?? ""
     : app.view === "profile" ? (app.openProfile ? `@${app.openProfile}` : "")
     : app.view === "releases" || app.view === "similar" ? `${app.openArtist} · ${t(app.view === "releases" ? "artist.albums" : "artist.similar")}`
@@ -524,13 +555,12 @@
   <div class="bottom" data-part="mobile-dock" class:tabsFirst class:has-mini={showMini} bind:offsetHeight={phone.bottomH}>
     <StatusStrip />
     {#if glassDock}
-      {#if showMini}
+      {#if app.player.current && (showMini || miniWarm)}
         {@const inset = Math.max(0, 1 - mini.width)}
-        <div class="glass-mini" inert={!mini.open || mini.lift < .5} style:opacity={mini.presence}
-          class:forming={inset > 0 || mini.content < 1} style:--fold={inset} style:--reveal={mini.content}
-          style:transform="translateY({(1 - mini.lift) * 71}px) scale({1 + Math.max(0, mini.width - 1) * .55})"
-          style:clip-path={inset ? `inset(0 0 0 calc((100% - 64px) * ${inset}) round ${22 + inset * 10}px)` : undefined}>
-          <MiniBar prepare={keepPlayer.prepare} fold={foldMini} />
+        <div class="glass-mini" bind:this={miniEl} class:asleep={!showMini} inert={!mini.open || mini.lift < .5} style:opacity={mini.presence}
+          class:forming={inset > 0 || mini.content < 1}
+          style:transform="translateY({(1 - mini.lift) * 71}px) scale({1 + Math.max(0, mini.width - 1) * .55})">
+          <MiniBar asleep={!showMini} prepare={keepPlayer.prepare} fold={foldMini} />
         </div>
       {/if}
       <div class="glass-dock">
@@ -688,6 +718,7 @@
   .collapse { position: absolute; inset: 5px; display: grid; place-items: center; opacity: var(--presence); }
   /* The cover centre is 71px below the mini bar centre. */
   .glass-mini { z-index: 3; container-type: inline-size; }
+  .glass-mini.asleep { display: none; }
   .bottom.tabsFirst { background: rgba(10, 10, 10, .97); }
   .bottom > :global(*) { pointer-events: auto; }
   .bottom > :global(.strip) { align-self: flex-end; }

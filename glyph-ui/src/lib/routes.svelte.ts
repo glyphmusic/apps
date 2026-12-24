@@ -9,7 +9,7 @@
 //   /artist/<name>        artist          /artist/<name>/releases|similar
 //   /profile/<handle>     profile         /stats?range=…&recap=… stats
 //   /local?tab=…&q=…      local files     /p/<id>                a shared glyph.my link
-//   /server[/people|/settings|/versions]   server dashboard (admins only)
+//   /server[/people|/access|/badges|/settings|/versions]   server dashboard (admins only)
 //
 // The browser's back and forward buttons move through the pages; the app's
 // own back button does the same. Each history entry keeps the page and the
@@ -49,7 +49,7 @@ function pathOf(r: Route, query: string): string | null {
     case "search": {
       const sp = new URLSearchParams();
       if (query) sp.set("q", query);
-      if (app.searchFilter !== "all") sp.set("filter", app.searchFilter);
+      if (app.searchFilter !== "all" || (query && app.searchAll != null)) sp.set("filter", app.searchFilter);
       return withQuery("/search", sp);
     }
     case "library": {
@@ -120,6 +120,7 @@ function applyParams(view: View, list: ListKey | null, search: string) {
   if (view === "search") {
     const f = sp.get("filter") as SearchFilter | null;
     app.searchFilter = f && SEARCH_FILTERS.includes(f) ? f : "all";
+    app.searchAll = f === app.searchFilter ? (sp.get("q") ?? "").trim().toLowerCase() : null;
   } else if (view === "library") {
     const f = sp.get("filter");
     const idx = f ? LIB_FILTERS.indexOf(f as (typeof LIB_FILTERS)[number]) : 0;

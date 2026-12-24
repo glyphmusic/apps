@@ -4,7 +4,8 @@
   // with a "Don't show again" checkbox, and centered desktop modal (opened via
   // keyboard shortcut, default Ctrl+Shift+F / ⌘⇧F). Submitting opens a
   // pre-filled GitHub issue with the user's message.
-  import { fade, scale } from "svelte/transition";
+  import { scale } from "svelte/transition";
+  import { glassFade, scrim } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -106,7 +107,7 @@
 {#if compact}
   <div
     class="bs-dim"
-    transition:fade|global={{ duration: 180 }}
+    transition:scrim|global={{ duration: 180 }}
     onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
     onpointerdown={close}
     role="presentation"
@@ -144,7 +145,7 @@
     </div>
   </div>
 {:else}
-  <div class="layer" transition:fade|global={{ duration: 160 }}>
+  <div class="layer" transition:glassFade|global={{ duration: 160 }}>
     <div class="tdim"></div>
     <div
       class="bd"
@@ -169,8 +170,8 @@
 
 <style>
   .layer { position: fixed; inset: 0; z-index: 92; }
-  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .52); pointer-events: none; }
-  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding: 16px; padding-bottom: calc(16px + var(--titlebar-h)); background: rgba(0, 0, 0, .52); display: flex; align-items: center; justify-content: center; }
+  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgb(0 0 0 / calc(.52 * var(--rg-enter, 1))); pointer-events: none; }
+  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding: 16px; padding-bottom: calc(16px + var(--titlebar-h)); background: rgb(0 0 0 / calc(.52 * var(--rg-enter, 1))); display: flex; align-items: center; justify-content: center; }
   .panel { width: 460px; max-width: calc(100vw - 32px); padding: 20px; border-radius: 14px; background: #161616; display: flex; flex-direction: column; gap: 14px; font-family: var(--font); }
 
   .bs-dim { position: fixed; inset: 0; z-index: 92; background: rgba(0, 0, 0, .58); }

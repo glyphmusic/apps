@@ -6,8 +6,13 @@ import { backend } from "../api/backend";
 import type { AdminMe } from "./api";
 
 /** The dashboard's sub pages ("" = overview): /server/people and so on. */
-export type AdminSub = "" | "people" | "settings" | "versions";
-export const ADMIN_SUBS: AdminSub[] = ["people", "settings", "versions"];
+export type AdminSub = "" | "people" | "access" | "badges" | "settings" | "versions";
+export const ADMIN_SUBS: AdminSub[] = ["people", "access", "badges", "settings", "versions"];
+/** Title key of each sub page (also the phone's top bar). */
+export const ADMIN_TITLES: Record<AdminSub, string> = {
+  "": "admin.title", people: "admin.people.title", access: "admin.sub.access", badges: "admin.sub.badges",
+  settings: "nav.settings", versions: "admin.versions",
+};
 
 /** Delays (ms) for automatic retries after a transient failure. */
 export const RETRY_DELAYS_MS = [1500, 4000, 10_000];
@@ -29,9 +34,12 @@ export class AdminState {
   /** Open sub page; back returns to the overview first. */
   sub = $state<AdminSub>("");
   closeProfile: (() => void) | null = null;
+  /** Set while a dialog is open: back and Escape close it first. */
+  closeDialog: (() => void) | null = null;
 
   back(): boolean {
-    if (this.closeProfile) this.closeProfile();
+    if (this.closeDialog) this.closeDialog();
+    else if (this.closeProfile) this.closeProfile();
     else if (this.sub) this.sub = "";
     else return false;
     return true;

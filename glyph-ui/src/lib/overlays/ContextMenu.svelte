@@ -34,7 +34,8 @@
   // every playlist with a round check (filled = the song is in it); a click
   // adds or removes and the menu stays open; "New playlist" at the end.
   import { tick } from "svelte";
-  import { fade, fly } from "svelte/transition";
+  import { fly } from "svelte/transition";
+  import { glassFly, scrim } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Cover from "../components/Cover.svelte";
   import { editRule, openRule, smart } from "../smart-library.svelte";
@@ -219,7 +220,9 @@
   /** begin_ctx_close, then the action. */
   function run(f: () => unknown) { return () => { close(); f(); }; }
   $effect(() => {
-    const wheel = () => { if (!compact) close(); };
+    const wheel = (e: WheelEvent) => {
+      if (!compact && !el?.contains(e.target as Node)) close();
+    };
     addEventListener("wheel", wheel, { passive: true });
     return () => removeEventListener("wheel", wheel);
   });
@@ -1086,7 +1089,7 @@
 <svelte:window bind:innerHeight={vh} />
 
 {#if compact}
-  <div class="bs-dim" transition:fade|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} oncontextmenu={(e) => e.preventDefault()} role="presentation">
+  <div class="bs-dim" transition:scrim|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} oncontextmenu={(e) => e.preventDefault()} role="presentation">
     <div class="bs-panel" use:liquid={"panel"} bind:this={panelEl} class:loading={!ready} data-part="menu" style:--bs-body-max="{bodyMax}px" style:transform="translateY({pull}px)" class:settle={pull === 0} class:dragging={pull > 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onintroend={() => requestAnimationFrame(() => void reveal())} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
       <div class="bs-grab" bind:this={grabEl} use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
         <span class="hdl"></span>
@@ -1167,7 +1170,7 @@
 {:else}
   <div class="ctx" data-part="menu" use:liquid={"panel"} use:menuKeys={() => { if (moreSub) moreSub = null; else sub = null; }} bind:this={el} bind:clientWidth={w} bind:clientHeight={h} style:left="{left}px" style:top="{top}px" use:outside={close} use:smoothSize={{ axis: "y", clip: false }}
     oncontextmenu={(e) => e.preventDefault()} role="menu" tabindex="-1"
-    in:fly|global={{ y: -6, duration: 140, easing: cubicOut }} out:fly|global={{ y: -6, duration: 110, easing: cubicOut }}>
+    in:glassFly|global={{ y: -6, duration: 140, easing: cubicOut }} out:glassFly|global={{ y: -6, duration: 110, easing: cubicOut }}>
     {#if m.people?.length}
       <div class="ah trunc">{t("collab.people_tip")}</div>
       <Sep />

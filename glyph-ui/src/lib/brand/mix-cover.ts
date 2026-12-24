@@ -10,14 +10,42 @@ const hash = (s: string) => {
 
 export const mixBg = (hue: number, sat = 1) => `hsl(${hue} ${42 * sat}% 9%)`;
 
-export function drawMixCover(cv: HTMLCanvasElement, size: number, hue: number, seed: string, sat = 1) {
+// These covers are up to 196 letters each. Home and the library draw several
+// at once, again on every visit, so keep the last few pictures.
+const FIELDS_MAX = 16;
+const fields = new Map<string, HTMLCanvasElement>();
+type Paint = (ctx: CanvasRenderingContext2D) => void;
+function drawField(cv: HTMLCanvasElement, size: number, id: string, paint: Paint) {
   const dpr = Math.min(2, devicePixelRatio || 1);
   const px = Math.round(size * dpr);
   if (cv.width !== px) { cv.width = px; cv.height = px; }
   const ctx = cv.getContext("2d");
   if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, size, size);
+  // The key changes once the web font is there, so the letters are redrawn.
+  const key = `${px}|${id}|${document.fonts?.check('600 12px "JetBrains Mono"')}`;
+  let field = fields.get(key);
+  if (field) fields.delete(key);
+  else {
+    field = document.createElement("canvas");
+    field.width = field.height = px;
+    const c = field.getContext("2d");
+    if (!c) return;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paint(c);
+  }
+  fields.set(key, field);
+  if (fields.size > FIELDS_MAX) fields.delete(fields.keys().next().value!);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.clearRect(0, 0, px, px);
+  ctx.drawImage(field, 0, 0);
+}
+
+export function drawMixCover(cv: HTMLCanvasElement, size: number, hue: number, seed: string, sat = 1) {
+  drawField(cv, size, ["mix", size, hue, seed, sat].join("|"), (ctx) => paintMixCover(ctx, size, hue, seed, sat));
+}
+
+function paintMixCover(ctx: CanvasRenderingContext2D, size: number, hue: number, seed: string, sat: number) {
   let s = hash(seed);
   const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const blobs = Array.from({ length: 3 }, () => ({ x: 0.15 + r() * 0.8, y: r() * 0.6, w: 0.14 + r() * 0.18 }));
@@ -70,13 +98,10 @@ export function accentHueSat(accent: number): { hue: number; sat: number } {
 /** ASCII background for library and fallback tiles; the real icon sits on top.
  *  Each kind gets characters that fit it, dimmed behind the centred icon. */
 export function drawTileField(cv: HTMLCanvasElement, size: number, kind: TileShape, hue: number, sat = 1, seed?: string, iconSize?: number) {
-  const dpr = Math.min(2, devicePixelRatio || 1);
-  const px = Math.round(size * dpr);
-  if (cv.width !== px) { cv.width = px; cv.height = px; }
-  const ctx = cv.getContext("2d");
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, size, size);
+  drawField(cv, size, [kind, size, hue, sat, seed, iconSize].join("|"), (ctx) => paintTileField(ctx, size, kind, hue, sat, seed, iconSize));
+}
+
+function paintTileField(ctx: CanvasRenderingContext2D, size: number, kind: TileShape, hue: number, sat: number, seed?: string, iconSize?: number) {
   const n = size < 48 ? 8 : size < 100 ? 12 : 14;
   // Exact clearance radius (icon box + half a glyph cell + margin) so ASCII
   // characters never touch or bleed behind the centred icon at any tile size.

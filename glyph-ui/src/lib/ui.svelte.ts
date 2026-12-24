@@ -488,6 +488,29 @@ export interface FadeEdgesOpts {
   active?: boolean;
 }
 
+// Reading a size after a style change makes the browser lay the page out
+// right away. Elements that each measured and then styled themselves did that
+// once per element. Here all of them measure first and write after that.
+type Measure = () => (() => void) | undefined;
+const measureJobs = new Set<Measure>();
+let measureFrame = 0;
+function runMeasureJobs() {
+  measureFrame = 0;
+  const jobs = [...measureJobs];
+  measureJobs.clear();
+  const writes = jobs.map((measure) => measure());
+  for (const write of writes) write?.();
+}
+/** Runs `measure` before the next paint, together with all others. It only
+ *  reads and returns what to write. */
+export function measureNext(measure: Measure) {
+  measureJobs.add(measure);
+  if (!measureFrame) measureFrame = requestAnimationFrame(runMeasureJobs);
+}
+export function dropMeasure(measure: Measure) {
+  measureJobs.delete(measure);
+}
+
 /**
  * `use:fadeEdges`: applies a scroll-aware CSS `mask-image` fade to the start
  * and end edges of a scroll container whenever there is more content beyond
@@ -496,20 +519,19 @@ export interface FadeEdgesOpts {
 export function fadeEdges(el: HTMLElement, initial: FadeEdgesOpts = {}) {
   let opts = initial;
   let lastMask = "";
-  let raf = 0;
+  const setMask = (mask: string) => {
+    if (mask === lastMask) return;
+    lastMask = mask;
+    return () => {
+      el.style.maskImage = mask;
+      el.style.webkitMaskImage = mask;
+    };
+  };
 
   const update = () => {
-    raf = 0;
     const axis = opts.axis ?? "y";
     const active = opts.active ?? true;
-    if (!active) {
-      if (lastMask) {
-        lastMask = "";
-        el.style.maskImage = "";
-        el.style.webkitMaskImage = "";
-      }
-      return;
-    }
+    if (!active) return setMask("");
     const total = axis === "y" ? el.clientHeight : el.clientWidth;
     const scrollTotal = axis === "y" ? el.scrollHeight : el.scrollWidth;
     const pos = axis === "y" ? el.scrollTop : el.scrollLeft;
@@ -566,11 +588,7 @@ export function fadeEdges(el: HTMLElement, initial: FadeEdgesOpts = {}) {
       mask = `linear-gradient(${axis === "y" ? "to bottom" : "to right"}, ${stops.join(", ")})`;
     }
 
-    if (mask !== lastMask) {
-      lastMask = mask;
-      el.style.maskImage = mask;
-      el.style.webkitMaskImage = mask;
-    }
+    return setMask(mask);
   };
 
   let later = 0;
@@ -582,7 +600,7 @@ export function fadeEdges(el: HTMLElement, initial: FadeEdgesOpts = {}) {
       if (!later) later = window.setTimeout(() => { later = 0; schedule(); }, 120);
       return;
     }
-    if (!raf) raf = requestAnimationFrame(update);
+    measureNext(update);
   };
 
   uiResumeListeners.add(schedule);
@@ -602,7 +620,7 @@ export function fadeEdges(el: HTMLElement, initial: FadeEdgesOpts = {}) {
 
   // Worked out at the start of the next frame, not inside the scroll event:
   // reading the page size there forced the browser to lay the page out early.
-  const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+  const onScroll = () => measureNext(update);
   el.addEventListener("scroll", onScroll, { passive: true });
   // Measure after the list has mounted, alongside the resize observer.
   schedule();
@@ -613,7 +631,7 @@ export function fadeEdges(el: HTMLElement, initial: FadeEdgesOpts = {}) {
       schedule();
     },
     destroy() {
-      cancelAnimationFrame(raf);
+      dropMeasure(update);
       clearTimeout(later);
       uiResumeListeners.delete(schedule);
       el.removeEventListener("scroll", onScroll);

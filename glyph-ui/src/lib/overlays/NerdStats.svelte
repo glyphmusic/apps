@@ -8,7 +8,7 @@
   // header. Closes with x, Escape or the menu entry.
   // Data: `playback_stats` once a second, only while the window is visible.
   import { untrack } from "svelte";
-  import { fly } from "svelte/transition";
+  import { glassFly } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import IconButton from "../components/IconButton.svelte";
   import { liquid } from "../glass/glass.svelte";
@@ -164,7 +164,7 @@
 <div class="ns ink-light" class:compact={app.compact} bind:this={el} use:liquid={"panel"} role="region" aria-label={t("nerd.title")}
   style:left={app.compact ? undefined : px(pos?.x)} style:top={app.compact ? undefined : px(pos ? pos.y : rest.top)}
   style:right={app.compact ? undefined : pos ? "auto" : px(rest.right)} style:bottom={app.compact ? undefined : pos ? "auto" : px(rest.bottom)}
-  transition:fly|global={{ y: app.compact ? -6 : 6, duration: 160, easing: cubicOut }}>
+  transition:glassFly|global={{ y: app.compact ? -6 : 6, duration: 160, easing: cubicOut }}>
   <div class="hd" onpointerdown={grab} role="presentation">
     <span class="tt trunc">{t("nerd.title")}</span>
     <IconButton name={copied ? "check" : "copy"} size={14} box={app.compact ? 40 : 28} label={t(copied ? "error.copied" : "nerd.copy")} disabled={!rows.length} onclick={copy} />

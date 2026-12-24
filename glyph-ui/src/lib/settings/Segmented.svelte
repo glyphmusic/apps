@@ -5,7 +5,6 @@
   // The fill is one shape that slides to the picked option (and resizes to
   // it); it appears without a slide the first time.
   import { dragThumb } from "../glass/drag";
-  import { rustWidget } from "../glass/widgets.svelte";
   import { glassActive, liquid } from "../glass/glass.svelte";
   import { onMount, tick } from "svelte";
   let { value, options, onpick, stretch = false, fill = false }: { value: T | null; options: { value: T; label: string }[]; onpick: (v: T) => void; stretch?: boolean; fill?: boolean } = $props();
@@ -14,10 +13,8 @@
   let pos = $state<{ x: number; y: number; w: number; h: number } | null>(null);
   /** Slides only after the first measure, so it does not fly in on open. */
   let ready = $state(false);
-  let singleRow = $state(false);
 
   function measure() {
-    singleRow = !!box && box.offsetHeight === 34;
     const el = box?.querySelector<HTMLElement>(".o.on");
     if (!el) { pos = null; return; }
     pos = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
@@ -38,9 +35,7 @@
   });
 </script>
 
-<div class="seg" class:stretch class:fill class:slid={!!pos} role="radiogroup" bind:this={box} use:dragThumb
-  use:rustWidget={() => singleRow && !!pos && options.some(o => o.value === value)
-    && { kind: "segments", value: options.findIndex(o => o.value === value), labels: options.map(o => o.label), fit: !stretch && !fill }}>
+<div class="seg" class:stretch class:fill class:slid={!!pos} role="radiogroup" bind:this={box} use:dragThumb>
   {#if pos}
     <span class="ind" use:liquid={"thumb"} class:ready aria-hidden="true" style:width="var(--thumb-w, {pos.w}px)" style:height="{pos.h}px" style:translate="var(--thumb-x, {pos.x}px) {pos.y}px"></span>
   {/if}

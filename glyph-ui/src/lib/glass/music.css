@@ -1,8 +1,10 @@
 /* Desktop sheet, floating controls and insets from showcase/player.rs. */
-html.music-style [data-skin] {
+/* On <body>, so menus, popovers and dialogs outside the frame match it. */
+html.music-style body {
   --accent: #429bff;
   --accent-rgb: 66, 155, 255;
-  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: var(--font);
 }
 html.music-style [data-part="page"].musicDock {
   --page-x: 26px;

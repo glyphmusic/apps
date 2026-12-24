@@ -46,6 +46,11 @@ pub struct SearchCache {
     pub tracks: Vec<Track>,
     pub scores: Vec<f32>,
     pub seen: HashSet<String>,
+    /// Where each source listed the results: catalogs send what most people
+    /// mean first.
+    pub places: glyph_core::taste::Places,
+    /// The first rows on screen: they stay there once people read them.
+    pub first_rows: Vec<String>,
     pub page: usize,
     pub exhausted: bool,
     /// Counts searches: an older one stops when a newer one started.

@@ -2304,6 +2304,22 @@ impl Backend {
         }).await?
     }
 
+    /// Only public reads may start without a session. Never retry a failed
+    /// authenticated request as a guest.
+    async fn public_profile_call<T, F, Fut>(&self, f: F) -> Result<T>
+    where
+        F: Fn(ServerClient, Option<String>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<T>> + Send,
+        T: Send + 'static,
+    {
+        if self.account().is_some() {
+            self.profile_call(move |c, token| f(c, Some(token))).await
+        } else {
+            let client = self.account_client()?;
+            self.spawn(async move { f(client, None).await }).await?
+        }
+    }
+
     /// Where this account keeps the last answer of a profile call, so
     /// profiles (and the own picture) still show without the network.
     fn profile_saved_path(&self, name: &str) -> Option<PathBuf> {
@@ -2515,9 +2531,9 @@ impl Backend {
 
     pub async fn playlist_search(&self, q: &str) -> Result<crate::server_client::PublicSearch> {
         let q = q.to_string();
-        self.profile_call(move |c, t| {
+        self.public_profile_call(move |c, t| {
             let q = q.clone();
-            async move { c.playlist_search(&t, &q).await }
+            async move { c.playlist_search(t.as_deref(), &q).await }
         })
         .await
     }
@@ -2566,9 +2582,9 @@ impl Backend {
     pub async fn profile(&self, handle: &str) -> Result<PublicProfile> {
         let h = handle.to_string();
         let fresh = self
-            .profile_call(move |c, t| {
+            .public_profile_call(move |c, t| {
                 let h = h.clone();
-                async move { c.profile(&t, &h).await }
+                async move { c.profile(t.as_deref(), &h).await }
             })
             .await;
         // Other accounts can revoke access between visits. Only the owner
@@ -2583,9 +2599,9 @@ impl Backend {
     pub async fn profile_playlist(&self, handle: &str, id: &str) -> Result<ProfilePlaylistSongs> {
         let (h, pid) = (handle.to_string(), id.to_string());
         let fresh = self
-            .profile_call(move |c, t| {
+            .public_profile_call(move |c, t| {
                 let (h, id) = (h.clone(), pid.clone());
-                async move { c.profile_playlist(&t, &h, &id).await }
+                async move { c.profile_playlist(t.as_deref(), &h, &id).await }
             })
             .await;
         if self.account().is_some_and(|a| a.account.handle.eq_ignore_ascii_case(handle)) {
@@ -2646,9 +2662,9 @@ impl Backend {
         }
         let (h, sha) = (handle.to_string(), sha256.to_string());
         let bytes = self
-            .profile_call(move |c, t| {
+            .public_profile_call(move |c, t| {
                 let (h, sha) = (h.clone(), sha.clone());
-                async move { c.profile_image_bytes(&t, &h, &sha).await }
+                async move { c.profile_image_bytes(t.as_deref(), &h, &sha).await }
             })
             .await?;
         let path = dir.join(format!("{sha256}.{}", sync::image_ext(&bytes)));

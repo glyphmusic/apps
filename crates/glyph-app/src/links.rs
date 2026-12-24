@@ -129,6 +129,10 @@ pub fn music_link(text: &str) -> Option<String> {
     known.then(|| q.to_string())
 }
 
+fn is_plain_text(text: &str) -> bool {
+    !text.contains("://") && !text.starts_with("spotify:") && crate::commands::search_paste_kind(text.to_string()).is_none()
+}
+
 /// Converts a raw Android `gpuiTakeOpenUrl()` payload (either `glyph-shared:...`
 /// or a deep link URL) into an [`IncomingAction`].
 pub fn parse_incoming(raw: &str) -> Option<IncomingAction> {
@@ -168,6 +172,8 @@ pub fn apply(core: &Arc<Core>, raw: &str) -> bool {
     match action {
         IncomingAction::Jam(code) => crate::jam::open_link(core, &code),
         IncomingAction::Plugin(id) => crate::plugins::open_plugin(core, &id),
+        // A song name instead of a link or code: search for it.
+        IncomingAction::Shared(text) if is_plain_text(&text) => core.emit("open_page", serde_json::json!({ "search": text })),
         IncomingAction::Shared(text) => core.emit("shared", text),
         IncomingAction::Page(page) => core.emit("open_page", page),
         IncomingAction::Voice(ask) => crate::voice::apply(core, ask),

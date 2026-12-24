@@ -1,6 +1,6 @@
 # Glyph design
 
-Rules for every screen of the desktop app. Reference look: Liner
+Rules for every screen of the app (Svelte, `glyph-ui/src`). Reference look: Liner
 (screenshots in `../docs/refs/`). When in doubt, compare against them.
 
 ## The app is alive
@@ -26,10 +26,10 @@ moves in a single frame.
   desktop and phone. Keep the glow and its characters on the same frame.
 - Respect reduced motion where the platform asks for it.
 
-Implementation helpers: `Slide` (app.rs) for in/out panels,
-`widgets::press` / `press_k` for button pops, `reveal_k` + `decode` for text,
-and register any running animation in the app's frame loop
-(`app.rs`, "keep rendering while ...") so frames keep coming.
+Implementation helpers in `glyph-ui/src/lib`: Svelte's `slide` for in/out
+panels, `use:press` (`ui.svelte.ts`) for button pops, `components/Decode.svelte`
+for text, and `animateFrames` (`animation-frames.ts`) for anything drawn frame by
+frame, so it follows the effects setting.
 
 ## Look
 
@@ -50,13 +50,13 @@ and register any running animation in the app's frame loop
   optional ASCII cover (the real cover drawn in characters).
 - **Never use bracketed ASCII labels like `[ BADGE ]`, `[ PREVIEW 0:30 ]`, or
   `[ STATUS ]` anywhere in the UI.** Use clean, flat pills/badges or plain
-  labels in normal Inter text (title/sentence case, no square brackets).
+  labels in normal text (title/sentence case, no square brackets).
 - **No ALL-CAPS text.** Section labels, tags, badges, toasts and status lines
   are written normally (no `text-transform: uppercase`, no `.toUpperCase()`
   for display text, no wide letter-spacing). Only short forms (API, MP3, EQ),
   codes the user types and key names stay upper case.
 - Everything else is a normal polished desktop UI: Glyph's own round icons
-  (`docs/ICONS.md`), Inter, small sizes (about 13.5 px body).
+  (`docs/ICONS.md`), Figtree, small sizes (about 14.5 px body).
 - One accent colour, the pink. Text stays readable on the glow.
 - Toggleable things show their state in the icon itself: filled when on.
 - Centre things properly; keep spacing tight and consistent.
@@ -70,7 +70,7 @@ and register any running animation in the app's frame loop
 
 ## Performance
 
-- Build only what is on screen. Long lists use `widgets::virtual_rows`
+- Build only what is on screen. Long lists use `components/VirtualRows.svelte`
   (fixed row height, off-screen rows are empty space).
 - Scrolling must stay smooth with hundreds of rows.
 
@@ -88,9 +88,7 @@ reordered by dragging the row itself, never with up/down arrows.
   never jump.
 - Dropping moves it there; letting go elsewhere puts it back.
 
-Code: `widgets::drag_shift(key, i, Some((from, slot)), pitch)` gives each
-row its eased offset; the list's `on_drag_move` turns the cursor's y into
-`slot = floor((y - list_top) / pitch)`, `on_drop` commits the move. The
-queue (`views::queue_panel`) and playlists (`lists::list_view`, `SongDrag`)
-are the reference implementations. Register the animation in the app's
-keep-rendering check (`drag_shift_running`).
+Code: `dragShift(i, { from, slot }, pitch)` in `pages/lists/list-drag.ts` gives
+each row its offset (CSS eases it), `clampDragSlot(y, listTop, count, pitch)`
+turns the cursor's y into the slot, and letting go commits the move. Playlists
+(`pages/ListView.svelte`) are the reference.

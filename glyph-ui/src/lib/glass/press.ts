@@ -1,6 +1,7 @@
 import { Spring } from "./popup.svelte";
 import { glassFlex, liftThumb } from "./glass.svelte";
 import { installGlassHover } from "./hover";
+import { app } from "../state.svelte";
 
 // rust-glass widgets/press.rs. Capture the original bounds once so the
 // stretched surface doesn't feed its movement back into the pointer math.
@@ -21,7 +22,7 @@ function press(button: HTMLElement, start: PointerEvent, done: () => void) {
   const started = performance.now();
   let time = started, frame = 0;
   let pointer = start, held = true, cancelled = false;
-  const releaseLens = button.closest('[data-liquid], [role="dialog"]') ? undefined : liftThumb(button);
+  const releaseLens = app.compact || button.closest('[data-liquid], [role="dialog"]') ? undefined : liftThumb(button);
 
   function clear() {
     if (events.signal.aborted) return;

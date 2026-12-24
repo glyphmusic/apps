@@ -9,6 +9,9 @@
 // (and `window.__glyphShare(..)` when it changes): `{ text }` or
 // `{ files: [paths] }`, `{ loading: "files" }` while files are copied,
 // `{ error: "files" }` when none could be copied.
+//
+// A video without a song by its address (TikTok, Instagram) is not sent
+// anywhere on its own: the sheet asks, then Shazam gets a fingerprint.
 import { app } from "./state.svelte";
 import { backend } from "./api/backend";
 import { t } from "./i18n.svelte";
@@ -16,12 +19,13 @@ import type { Track } from "./api/types";
 
 type Payload = { text?: string; files?: string[]; loading?: string; error?: string };
 type ErrorKind = "offline" | "unreadable" | "unavailable";
-type Read =
+type Read = { video?: string } & (
   | { kind: "songs"; tracks: Track[]; paths?: string[] }
   | { kind: "list"; name: string; tracks: Track[]; origin?: string | null; code?: string; link?: string; author?: string | null }
   | { kind: "app" }
-  | { kind: "none"; error?: string; error_kind?: ErrorKind };
-type Bridge = { sharePayload?: () => string | null; closeSheet?: (message: string) => void; openInApp?: () => void; sheetShown?: () => void; commitFiles?: (paths: string) => string | null };
+  | { kind: "video" }
+  | { kind: "none"; error?: string; error_kind?: ErrorKind });
+type Bridge = { sharePayload?: () => string | null; closeSheet?: (message: string) => void; openInApp?: () => void; searchInApp?: (query: string) => void; sheetShown?: () => void; commitFiles?: (paths: string) => string | null };
 
 const bridge = () => (window as unknown as { __GLYPH_ANDROID__?: Bridge }).__GLYPH_ANDROID__;
 
@@ -32,6 +36,8 @@ let last: Payload | null = null;
 let seq = 0;
 let closing = false;
 let readable: string[] = [];
+/** The running identification, if any. */
+let job = 0;
 
 /** A short line for what was shared: the link's site, or the file name. */
 function labelOf(p: Payload): string {
@@ -66,6 +72,7 @@ async function take(p: Payload) {
   last = p;
   closing = false;
   const my = ++seq;
+  stopIdentify();
   shareProgress.done = 0;
   shareProgress.total = 0;
   showLoading(p);
@@ -99,7 +106,9 @@ async function take(p: Payload) {
   }
   if (r.kind === "songs" && r.tracks.length) {
     readable = r.paths ?? [];
-    app.pickSongs = { tracks: r.tracks, sheet: true, file: !!p.files?.length };
+    app.pickSongs = { tracks: r.tracks, sheet: true, file: !!p.files?.length, video: r.video };
+  } else if (r.kind === "video") {
+    app.pickSongs = { tracks: [], sheet: true, ask: true, video: r.video, label: labelOf(p) };
   } else if (r.kind === "list" && r.tracks.length) {
     app.pickSongs = {
       tracks: r.tracks,
@@ -112,8 +121,53 @@ async function take(p: Payload) {
     const error = errorKind === "offline"
       ? (r.kind === "none" && r.error ? r.error : t("share_in.offline"))
       : (r.kind === "none" && r.error ? r.error : t("import.empty"));
-    app.pickSongs = { tracks: [], sheet: true, error, errorKind, label: labelOf(p) };
+    app.pickSongs = { tracks: [], sheet: true, error, errorKind, label: labelOf(p), video: errorKind === "offline" ? undefined : r.video };
   }
+}
+
+function stopIdentify() {
+  if (!job) return;
+  void backend().call("identify_cancel", { job }).catch(() => {});
+  job = 0;
+}
+
+/** Finds the song by the sound of the shared video (Shazam). The first
+ *  match is enough: the sheet then offers it like a shared song. */
+export async function identifyShared() {
+  const link = app.pickSongs?.video;
+  if (!link) return;
+  const label = last ? labelOf(last) : "";
+  const my = ++seq;
+  stopIdentify();
+  const id = (job = Date.now());
+  app.pickSongs = { tracks: [], sheet: true, loading: true, identifying: true, label };
+  let off = () => {};
+  const first = new Promise<Track[]>((resolve) => {
+    off = backend().on("identify", (e) => { if (e.job === id && "hit" in e) resolve([e.hit[1]]); });
+  });
+  let tracks: Track[] = [];
+  let message = "empty";
+  try {
+    const all = backend().call<[number, Track][]>("identify", { job: id, online: true, source: { kind: "video", link } });
+    tracks = await Promise.race([first, all.then((hits) => hits.map(([, track]) => track))]);
+  } catch (e) {
+    message = ["link", "network", "size", "silent"].includes(String(e)) ? String(e) : "media";
+  } finally {
+    off();
+    if (job === id) stopIdentify();
+  }
+  if (my !== seq) return;
+  app.pickSongs = tracks.length
+    ? { tracks, sheet: true }
+    : { tracks: [], sheet: true, error: t(`identify.${message}`), errorTitle: t(message === "empty" ? "identify.none" : "identify.failed"), label };
+}
+
+/** Opens the app with a search for the song in the sheet. */
+export function searchShared(track: Track) {
+  if (closing) return;
+  closing = true;
+  seq++;
+  bridge()?.searchInApp?.(`${track.artist} ${track.title}`.trim());
 }
 
 /** The sheet is drawn: Android drops its placeholder sheet. */
@@ -157,6 +211,7 @@ export function closeShareSheet(message = "") {
   if (closing) return;
   closing = true;
   seq++;
+  stopIdentify();
   // Let the sheet slide out first.
   setTimeout(() => bridge()?.closeSheet?.(message), 200);
 }

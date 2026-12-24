@@ -3,7 +3,7 @@
 // updates, logs and handing out the role stay with the owner's password.
 // Same list as `admin_path_ok` in crates/glyph-app/src/account.rs.
 
-const ROOTS = ["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "badges"];
+const ROOTS = ["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "grace", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "badges"];
 
 /** Admin API paths the dashboard may call. */
 export function adminPathOk(path: string): boolean {
@@ -67,6 +67,8 @@ export interface AdminAccount {
   /** Badges an admin gave (built-in or from the badge list); `early` comes from the account age. */
   badges: string[];
   companion_blocked?: boolean;
+  followers?: number | null;
+  following?: number | null;
 }
 
 export interface Limits {
@@ -89,6 +91,35 @@ export interface Ban {
   id: string; kind: string; value: string; label?: string | null; reason?: string | null;
   created_at: number; expires_at?: number | null; origin?: string | null;
 }
+
+/** Lifts the automatic limits for an account or address until it ends (never a ban). */
+export interface Grace {
+  id: string; kind: "account" | "ip"; value: string; label?: string | null; note?: string | null;
+  created_at: number; expires_at: number;
+}
+
+export interface BanRequest {
+  target: "account" | "device" | "ip"; value: string; device?: string;
+  reason?: string | null; days?: number | null; ip?: boolean; hardware?: boolean;
+}
+
+export interface GraceRequest { target: "me" | "account" | "ip"; value: string; minutes: number; note?: string | null }
+
+/** What the ban / exception dialog is open for. */
+export type AccessAsk =
+  | { mode: "ban"; who: "account"; handle: string }
+  | { mode: "ban"; who: "device"; handle: string; device: AdminDevice }
+  | { mode: "ban"; who: "ip" }
+  | { mode: "grace"; handle?: string };
+
+export interface ServerStatus {
+  server_version: string; platform: string; uptime_s?: number | null;
+  providers: { id: string; name: string; needs_key: boolean; enabled: boolean; skipped: boolean }[];
+  capabilities: { set_keys: boolean; logs: boolean; update: boolean };
+}
+
+export interface ToolStatus { available: boolean; version?: string | null }
+export interface CompanionStatus { version: string; enabled: boolean; ready: boolean; r_dlp: ToolStatus; yt_dlp: ToolStatus }
 
 export type BlockReason = "abuse_block" | "rate_limited" | "youtube_limit" | "login_lockout";
 

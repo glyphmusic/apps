@@ -10,12 +10,13 @@
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import { primaryArtist, type ListKey, type Release, type Track } from "../../api/types";
-  let { release }: { release: Release } = $props();
+  // `kind` false: no "ALBUM · date" line (search does not know the type).
+  let { release, kind = true }: { release: Release; kind?: boolean } = $props();
   /** `Release::cover_track`: a stand-in song that carries the cover. */
   const seed = $derived<Track>({ id: release.id, source: "deezer", title: release.title, artist: release.artist, album: release.title, cover_url: release.cover_url ?? undefined });
   const label = $derived.by(() => {
-    const kind = t(`album.kind.${release.kind}`);
-    return release.date ? `${kind} · ${release.date}` : kind;
+    const type = t(`album.kind.${release.kind}`);
+    return release.date ? `${type} · ${release.date}` : type;
   });
   const here = $derived.by(() => {
     const cur = app.player.current;
@@ -40,7 +41,7 @@
   <div data-part="card-subtitle" class="a">
     <ArtistLinks albumArtist={release.artist} track={seed} delay={300} />
   </div>
-  <div class="k mono">{label}</div>
+  {#if kind}<div class="k mono">{label}</div>{/if}
 </div>
 
 <style>

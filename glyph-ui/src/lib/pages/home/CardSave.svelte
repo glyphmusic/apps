@@ -37,7 +37,7 @@
 <style>
   .save {
     position: absolute; right: 50px; bottom: 11px; width: 30px; height: 30px; border-radius: 50%;
-    background: rgba(0, 0, 0, .38); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    background: rgba(0, 0, 0, .38);
     display: grid; place-items: center;
     /* WebView2 draws the blurred backdrop as a rounded square while it moves;
        the clip keeps the whole button a true circle. */
@@ -53,6 +53,10 @@
   :global(.card:hover) .save, .save:focus-visible {
     opacity: 1; transform: none;
     transition: opacity .22s ease-out .06s, transform .32s var(--ease-spring) .06s, background-color .14s ease-out;
+  }
+  /* Only on the card under the pointer: a blur costs a layer even while hidden. */
+  @media (hover: hover) {
+    :global(.card:hover) .save { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
   }
   .save:active { transform: scale(.9); transition-duration: .09s; transition-delay: 0s; }
   .save > * { grid-area: 1 / 1; }

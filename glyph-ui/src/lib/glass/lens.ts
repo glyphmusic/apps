@@ -32,7 +32,8 @@ function lensMap(width: number, height: number, style: CSSStyleDeclaration, kind
   const half = Math.min(width, height) / 2;
   const radius = (value: string) => Math.min(parseFloat(value) || 0, half);
   const top = radius(style.borderTopLeftRadius), bottom = radius(style.borderBottomLeftRadius);
-  const continuous = style.getPropertyValue("corner-top-left-shape").startsWith("superellipse(");
+  // Chrome reports every shape as superellipse(n). `round` is 1, not a squircle.
+  const continuous = parseFloat(style.getPropertyValue("corner-top-left-shape").replace("superellipse(", "")) > 1;
 
   const key = `${w}x${h}:${Math.round(width)}x${Math.round(height)}:${Math.round(top * 2)}:${Math.round(bottom * 2)}:${continuous ? 1 : 0}:${kind}`;
   const cached = lensCache.get(key);

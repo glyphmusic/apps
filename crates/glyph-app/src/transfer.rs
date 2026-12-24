@@ -651,11 +651,23 @@ async fn is_confirmed_offline(core: &Arc<Core>, backend: Option<&Arc<Backend>>, 
 ///
 /// `kind` is `songs` (`tracks`), `list` (`name`, `tracks`, `origin`; a
 /// glyph.my playlist also `code`, `link`, `author`), `app` (the app
-/// itself handles it: a jam, several links, a search) or `none` (`error`).
+/// itself handles it: a jam, several links, a search), `video` (no song by
+/// its address) or `none` (`error`). `video` is also the link when the song
+/// can be identified from its sound (`identify`).
 /// While a list is read, `share_progress` events count its songs.
 /// A preview never adds anything to the library, even when the sheet closes.
 pub async fn share_read(core: C<'_>, text: String) -> Res<Value> {
-    Ok(share_read_now(core, text).await.unwrap_or_else(|e| sheet_error(core, &e)))
+    let video = crate::links::shared_query(&text).filter(|q| crate::identify::is_video_link(q));
+    let mut read = share_read_now(core, text).await.unwrap_or_else(|e| sheet_error(core, &e));
+    if let Some(link) = video {
+        if read["kind"] == "app" {
+            read = json!({ "kind": "video" });
+        }
+        if read["kind"] != "list" {
+            read["video"] = json!(link);
+        }
+    }
+    Ok(read)
 }
 
 async fn share_read_now(core: C<'_>, text: String) -> Res<Value> {

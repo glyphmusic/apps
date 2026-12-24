@@ -20,8 +20,9 @@
   import { shortcut } from "../window";
   import { fadeEdges } from "../ui.svelte";
   import PrivateSearchPill from "../components/PrivateSearchPill.svelte";
-  import { drop, smoothSize } from "../motion";
+  import { smoothSize } from "../motion";
   import { fade, scale } from "svelte/transition";
+  import { glassDrop } from "../glass/transitions";
   import { pickHistory } from "../pages/search/history-actions";
   import { profileHandle } from "../pages/search/history-filter";
   import type { SearchItem } from "../api/types";
@@ -270,7 +271,7 @@
   {#if width && !app.searchQuery}<span class="kbd mono" transition:fade={{ duration: 140 }}>{shortcut()}</span>{/if}
 
   {#if open}
-    <div data-part="search-popup" use:liquid={"panel"} id="search-options" class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:drop out:drop={{ duration: 130 }}>
+    <div data-part="search-popup" use:liquid={"panel"} id="search-options" class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:glassDrop out:glassDrop={{ duration: 130 }}>
       <div class="dd-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
         {#if typingMode}
           <div class="dh hrow">{#if quickItems.length}<span>{t("search.quick_jump")}</span>{/if}<PrivateSearchPill onpick={() => input?.focus()} /></div>

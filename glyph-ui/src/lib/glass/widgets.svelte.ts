@@ -1,12 +1,12 @@
 import { fx } from "../ui.svelte";
+import { app } from "../state.svelte";
 import { glass, glassActive } from "./glass.svelte";
 import type { Widgets } from "./runtime/rust_glass";
 
 type Control =
   | { kind: "slider"; value: number; disabled: boolean; vertical: boolean }
   | { kind: "toggle"; value: boolean; disabled: boolean }
-  | { kind: "tabs"; value: number; labels: string[]; views: string[] }
-  | { kind: "segments"; value: number; labels: string[]; fit: boolean };
+  | { kind: "tabs"; value: number; labels: string[]; views: string[] };
 
 // Each DOM control keeps its own focus, input and accessibility semantics.
 // The Rust widgets share a WebGPU surface, device and font atlas. Copy the
@@ -41,6 +41,26 @@ let loading = false;
 let failed = false;
 let frame = 0;
 let active: { tile: Tile; pointer: PointerEvent; start?: PointerEvent } | undefined;
+let losses = 0, lastLoss = -Infinity;
+let probe: CanvasRenderingContext2D | null | undefined;
+
+/** Any CSS color as 0xRRGGBB. A plugin look may write its accent as oklch() or color-mix(). */
+function toRgb(color: string) {
+  if (!probe) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    probe = canvas.getContext("2d", { willReadFrequently: true });
+    if (!probe) return 0xff5fd2;
+  }
+  probe.fillStyle = color.trim();
+  probe.fillRect(0, 0, 1, 1);
+  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+  return r << 16 | g << 8 | b;
+}
+
+function readAccent(tile: Tile) {
+  if (tile.control.kind === "slider") tile.accent = toRgb(getComputedStyle(tile.node).getPropertyValue("--accent"));
+}
 
 function disposeRenderer() {
   cancelAnimationFrame(frame);
@@ -49,7 +69,42 @@ function disposeRenderer() {
   renderer = undefined;
   if (atlas) atlas.width = atlas.height = 0;
   atlas = undefined;
-  old?.free();
+  try { old?.free(); } catch { /* Its device may be gone already. */ }
+}
+
+/** The Rust side keeps its WebGPU device to itself. Catch it on the way in. */
+async function watchDevice<T>(create: () => Promise<T>, lost: () => void): Promise<T> {
+  type Adapter = { requestDevice(...args: unknown[]): Promise<{ lost: Promise<unknown> }> };
+  const adapter = (globalThis as { GPUAdapter?: { prototype: Adapter } }).GPUAdapter?.prototype;
+  if (!adapter) return create();
+  const request = adapter.requestDevice;
+  adapter.requestDevice = async function (...args) {
+    const device = await request.apply(this, args);
+    void device.lost.then(lost);
+    return device;
+  };
+  try {
+    return await create();
+  } finally {
+    adapter.requestDevice = request;
+  }
+}
+
+/** Standby, a driver update or a graphics reset takes the device away. It draws
+ *  empty frames from then on, without an error: every slider and switch would
+ *  vanish. Show the DOM controls at once and start over with a new device. */
+function recover() {
+  active = undefined;
+  for (const tile of tiles) {
+    delete tile.node.dataset.rustGlass;
+    tile.ctx.canvas.width = 0;
+  }
+  disposeRenderer();
+  const now = performance.now();
+  losses = now - lastLoss < 60_000 ? losses + 1 : 1;
+  lastLoss = now;
+  if (losses > 3) return fallback(new Error("WebGPU device lost repeatedly"));
+  setTimeout(() => { if (tiles.size) void load(); }, 1000);
 }
 
 function fallback(error: unknown) {
@@ -72,8 +127,14 @@ async function load() {
     if (!tiles.size) return;
     await init();
     if (!tiles.size) return;
-    atlas = document.createElement("canvas");
-    renderer = await Widgets.create(atlas);
+    const surface = atlas = document.createElement("canvas");
+    let lost = false;
+    renderer = await watchDevice(() => Widgets.create(surface), () => {
+      lost = true;
+      // disposeRenderer() ends a device as well. That one is no longer in use.
+      if (renderer && atlas === surface) recover();
+    });
+    if (lost) return recover();
     if (tiles.size) for (const tile of tiles) glide(tile);
     else disposeRenderer();
   } catch (error) {
@@ -167,9 +228,6 @@ function draw(now: number) {
         case "toggle":
           renderer.toggle(id, pad, cy, control.value);
           break;
-        case "segments":
-          renderer.segments(id, pad, cy, width, control.value, control.labels.join("\n"), control.fit);
-          break;
         case "tabs":
           renderer.tabs(id, pad + width / 2, cy, control.value, control.labels.join("\n"), control.views.join("\n"));
           break;
@@ -211,16 +269,15 @@ function measure(tile: Tile) {
   style.left = `${(node.offsetWidth - width) / 2 - pad * scale}px`;
   style.top = `${(node.offsetHeight - height) / 2 - pad}px`;
   style.rotate = vertical ? "-90deg" : "";
-  if (control.kind === "slider") {
-    ctx.fillStyle = getComputedStyle(node).getPropertyValue("--accent").trim();
-    tile.accent = parseInt(ctx.fillStyle.slice(1), 16);
-  }
+  readAccent(tile);
   glide(tile);
 }
 
 export function rustWidget(node: HTMLElement, state: () => Control | false) {
   $effect(() => {
-    if (!glassActive() || !("gpu" in navigator && navigator.gpu) || failed) return;
+    // Phones keep the DOM controls. They look alike, and a single slider would
+    // load 4 MB of WebAssembly and a WebGPU device, redrawn while music plays.
+    if (!glassActive() || app.compact || !("gpu" in navigator && navigator.gpu) || failed) return;
     const canvas = document.createElement("canvas");
     canvas.className = "rust-widget";
     const ctx = canvas.getContext("2d");
@@ -238,6 +295,13 @@ export function rustWidget(node: HTMLElement, state: () => Control | false) {
     });
     const events = new AbortController();
     const opts = { capture: true, passive: true, signal: events.signal };
+    // widgets.css gives the canvas the accent as its text color. A theme, a look
+    // or the music style that changes it starts a transition there.
+    canvas.addEventListener("transitionrun", e => {
+      if (e.propertyName !== "color") return;
+      readAccent(tile);
+      glide(tile);
+    }, opts);
     function release() {
       if (active?.tile !== tile) return;
       active = undefined;
@@ -273,7 +337,9 @@ export function rustWidget(node: HTMLElement, state: () => Control | false) {
       schedule(tile);
     }, opts);
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) owner.addEventListener(type, release, opts);
-    window.addEventListener("blur", release, opts);
+    // Without capture: that would also hear the focus leave another element,
+    // which every press causes, and let go of the thumb at once.
+    window.addEventListener("blur", release, { signal: events.signal });
     $effect(() => {
       const control = state();
       if (!control || failed) return detach();
@@ -282,7 +348,9 @@ export function rustWidget(node: HTMLElement, state: () => Control | false) {
       if (!tiles.has(tile)) {
         node.append(canvas);
         tiles.add(tile);
-        resize.observe(node);
+        // Device pixels also change with the zoom level and the monitor.
+        try { resize.observe(node, { box: "device-pixel-content-box" }); }
+        catch { resize.observe(node); /* WebKit */ }
         visibility.observe(node);
         measure(tile);
       } else if (control.kind === "tabs" || (control.kind === "slider" &&

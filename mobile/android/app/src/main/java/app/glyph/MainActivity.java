@@ -801,6 +801,12 @@ public class MainActivity extends AppCompatActivity {
         public void openInApp() {
             runOnUiThread(MainActivity.this::openShareInApp);
         }
+
+        /** Share sheet: open the app with a search for the song that was found. */
+        @JavascriptInterface
+        public void searchInApp(String query) {
+            runOnUiThread(() -> openTextInApp(query));
+        }
     }
 
     /**
@@ -1337,10 +1343,12 @@ public class MainActivity extends AppCompatActivity {
 
     /** Hands what was shared to the app itself and ends the sheet. */
     private void openShareInApp() {
+        if (shareIntent != null) openTextInApp(shareIntent.getCharSequenceExtra(Intent.EXTRA_TEXT));
+    }
+
+    private void openTextInApp(CharSequence text) {
+        if (!isSheet() || text == null || text.length() == 0) return;
         Intent i = new Intent(this, MainActivity.class);
-        if (shareIntent == null) return;
-        CharSequence text = shareIntent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        if (text == null) return;
         i.setAction(INTERNAL_SHARE);
         i.putExtra(Intent.EXTRA_TEXT, text.toString());
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

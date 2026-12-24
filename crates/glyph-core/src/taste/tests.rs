@@ -116,6 +116,55 @@ fn title_artist_and_typos_rank_right_song() {
 }
 
 #[test]
+fn search_puts_the_meant_song_first_and_loses_no_version() {
+    let taste = Taste::default();
+    let hit = |title: &str, artist: &str, pop: u32| Track { popularity: Some(pop), ..tr(title, artist) };
+    // Search, the song that is meant, and what must stay below it.
+    for (q, best, below) in [
+        ("get lucky", hit("Get Lucky (feat. Pharrell Williams & Nile Rodgers)", "Daft Punk", 88), hit("Get Lucky", "Cover Band", 40)),
+        ("believer", hit("Believer", "Imagine Dragons", 80), hit("Believer (Radio Edit)", "Imagine Dragons", 85)),
+        ("stay", hit("Stay", "Rihanna", 80), hit("Stay With Me", "Sam Smith", 90)),
+        ("dont stop me now", hit("Don't Stop Me Now", "Queen", 80), hit("Dont Stop Me Now", "Party Band", 20)),
+        ("pink", hit("So What", "P!nk", 80), hit("Money", "Pink Floyd", 80)),
+        ("asap rocky", hit("Praise the Lord", "A$AP Rocky", 80), hit("ASAP Rocky", "Unknown", 10)),
+        ("the weeknd", hit("Starboy", "The Weeknd", 80), hit("The Weeknd", "Unknown", 20)),
+        ("humble kendrick", hit("HUMBLE.", "Kendrick Lamar", 80), hit("Humble", "Someone", 60)),
+        ("bad company", hit("Bad Company - 2015 Remaster", "Bad Company", 60), hit("Bad Company", "Five Finger Death Punch", 60)),
+        ("taylor swift long live", hit("Long Live", "Taylor Swift", 60), hit("Long Live - Live/2011", "Taylor Swift", 60)),
+        ("lofi girl", hit("Snowman", "Lofi Girl", 50), hit("Girl (Lofi)", "Someone", 30)),
+        ("mr brightside live", hit("Mr. Brightside (Live)", "The Killers", 40), hit("Mr. Brightside", "The Killers", 90)),
+        ("shape of you karaoke", hit("Shape of You (Karaoke Version)", "Sing King Karaoke", 20), hit("Shape of You", "Ed Sheeran", 95)),
+        ("lac troi", hit("L\u{1ea1}c Tr\u{f4}i", "S\u{1a1}n T\u{f9}ng M-TP", 60), hit("Lac Troi", "Unknown", 5)),
+        ("animals", hit("Animals", "Martin Garrix", 70), hit("Animal", "Neon Trees", 70)),
+        ("\u{5468}\u{6770}\u{4f26}\u{6674}\u{5929}", hit("\u{6674}\u{5929}", "\u{5468}\u{6770}\u{4f26}", 60), hit("\u{665a}\u{5b89}", "\u{5468}\u{6770}\u{4f26}", 60)),
+    ] {
+        let (a, b) = (score(&best, q, &taste), score(&below, q, &taste));
+        assert!(a > b, "{q}: {a} vs {b}");
+    }
+
+    let catalog = |title: &str, ms: u64| Track { source: ProviderId::Deezer, id: title.into(), duration_ms: Some(ms), ..tr(title, "Avicii") };
+    let rows = vec![
+        catalog("Wake Me Up", 249_000),
+        catalog("Wake Me Up (Avicii Speed Remix)", 424_000),
+        catalog("Wake Me Up (EDX Miami Sunset Remix)", 392_000),
+        catalog("Wake Me Up", 247_000),
+        catalog("Hey Brother", 255_000),
+    ];
+    let shown = SearchQuery::new("wake me up").arrange(&rows, &[7.0, 5.0, 4.9, 4.8, 4.0]);
+    // Only the copy is left out; the remixes follow the other song.
+    assert_eq!(shown.order, [0, 4, 1, 2]);
+
+    // Open libraries answer any word with podcasts and radio plays.
+    let podcast = Track { source: ProviderId::Archive, ..tr("A Gentle Introduction to Quilt", "bjb") };
+    assert!(!SearchQuery::new("get lucky").relevant(&podcast));
+    for odd in ["", "!", "$", "(", "\u{130}\u{130}", "x - ", "[live"] {
+        let t = tr(odd, odd);
+        assert!(score(&t, odd, &taste).is_finite());
+        SearchQuery::new(odd).arrange(&[t.clone(), t], &[1.0, 1.0]);
+    }
+}
+
+#[test]
 fn region_completeness_releases_and_noise_ranking() {
     let taste = Taste::default().with_region(Some("de"));
     let mut german = bare("Hello", "A");

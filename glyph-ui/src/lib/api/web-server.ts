@@ -410,6 +410,21 @@ async function sendJson<T>(
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/** Sign-in calls: asks again after a short wait when the server is busy.
+ *  `replay`: also when no answer came (only if sending twice uses nothing up). */
+async function signInCall<T>(run: () => Promise<T>, replay: boolean): Promise<T> {
+  for (let n = 0; ; n++) {
+    try { return await run(); }
+    catch (e) {
+      const api = e instanceof ApiError ? e : null;
+      const again = api ? api.status >= 500 || api.code === "rate_limited" : replay;
+      const wait = api?.retryAfter || n + 1;
+      if (n >= 2 || !again || wait > 8) throw e;
+      await new Promise((r) => setTimeout(r, wait * 1000));
+    }
+  }
+}
+
 /** The wire track (glyph_protocol::Track) without UI-only fields. */
 export function wireTrack(t: Track): Track {
   const { id, source, title, artist, album, duration_ms, cover_url, isrc, permalink, external_ids, explicit, explicit_rating } = t;
@@ -693,22 +708,22 @@ export const server = {
 
   // ---- Account & Auth ----
   loginStart: (device_name: string, platform: string, pake?: string) =>
-    sendJson<LoginStartResponse>("POST", "/v1/account/login/start", { device_name, platform, ...(pake ? { pake } : {}) }, undefined, undefined, false),
+    signInCall(() => sendJson<LoginStartResponse>("POST", "/v1/account/login/start", { device_name, platform, ...(pake ? { pake } : {}) }, undefined, undefined, false), true),
 
   loginPoll: (login_id: string, poll_secret: string) =>
     sendJson<LoginPollResponse>("POST", "/v1/account/login/poll", { login_id, poll_secret }, undefined, undefined, false),
 
   tokenRefresh: (refresh_token: string) =>
-    sendJson<AccountSession>("POST", "/v1/account/token/refresh", { refresh_token }, undefined, undefined, false),
+    signInCall(() => sendJson<AccountSession>("POST", "/v1/account/token/refresh", { refresh_token }, undefined, undefined, false), false),
 
   passwordSalt: (handle: string) =>
-    getJson<{ salt: string }>(`/v1/account/password/salt/${encodeURIComponent(handle)}`, {}, undefined, undefined, false),
+    signInCall(() => getJson<{ salt: string }>(`/v1/account/password/salt/${encodeURIComponent(handle)}`, {}, undefined, undefined, false), true),
 
   passwordRegister: (req: { handle: string; salt: string; key: string; device_name: string; platform: string }) =>
     sendJson<{ session: AccountSession; recovery_code: string } | AccountSession>("POST", "/v1/account/password/register", req, undefined, undefined, false),
 
   passwordLogin: (req: { handle: string; key: string; device_name: string; platform: string }) =>
-    sendJson<AccountSession>("POST", "/v1/account/password/login", req, undefined, undefined, false),
+    signInCall(() => sendJson<AccountSession>("POST", "/v1/account/password/login", req, undefined, undefined, false), false),
 
   passwordCheck: (token: string, key: string) =>
     sendJson<void>("POST", "/v1/account/password/check", { key }, token),
@@ -857,7 +872,7 @@ export const server = {
     }
   },
 
-  playlistSearch: (token: string, q: string) =>
+  playlistSearch: (token: string | undefined, q: string) =>
     getJson<PublicSearch>("/v1/playlists/search", { q }, undefined, token),
 
   profileDeleteImage: (token: string, kind: "avatar" | "banner") =>
@@ -915,7 +930,7 @@ export const server = {
 
   // An <img> cannot send the viewer's Authorization header. Keep the token
   // out of the URL and return image data only after the access check.
-  async profileImageUrl(handle: string, sha: string | null | undefined, token: string): Promise<string | null> {
+  async profileImageUrl(handle: string, sha: string | null | undefined, token?: string): Promise<string | null> {
     if (!sha) return null;
     try {
       const url = `${BASE}/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/images/${encodeURIComponent(sha)}`;

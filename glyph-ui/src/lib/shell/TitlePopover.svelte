@@ -6,7 +6,8 @@
   import { liquid } from "../glass/glass.svelte";
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
-  import { drop, leave, smoothSize } from "../motion";
+  import { glassDrop } from "../glass/transitions";
+  import { leave, smoothSize } from "../motion";
   import Icon from "../components/Icon.svelte";
   import NotifRow from "../components/NotifRow.svelte";
   import { app } from "../state.svelte";
@@ -111,8 +112,8 @@
   style:left="{pos.left}px"
   style:top="{pos.top}px"
   style:width="{pos.width}px"
-  in:drop={{ duration: fx.reduce ? 0 : 220, y: -8, from: kind === "connection" ? 1 : 0.94 }}
-  out:drop={{ duration: fx.reduce ? 0 : 130 }}
+  in:glassDrop={{ duration: fx.reduce ? 0 : 220, y: -8, from: kind === "connection" ? 1 : 0.94 }}
+  out:glassDrop={{ duration: fx.reduce ? 0 : 130 }}
 >
   <svg class="arrow" style:left="{pos.arrow}px" width="32" height="13" viewBox="0 0 32 13" aria-hidden="true">
     <path d="M0 13.5 L0 12.5 C7 12.5 11 1.5 16 1.5 C21 1.5 25 12.5 32 12.5 L32 13.5 Z" fill="#202024" />

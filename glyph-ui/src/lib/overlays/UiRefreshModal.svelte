@@ -2,7 +2,8 @@
   // One-time modal shown to returning users when the refreshed UI (Figtree +
   // filled icons) rolls out. Lets them preview and switch font/icons right
   // away or jump to Settings > Appearance.
-  import { fade, scale } from "svelte/transition";
+  import { scale } from "svelte/transition";
+  import { glassFade } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
@@ -55,7 +56,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div transition:fade|global={{ duration: 160 }}>
+<div transition:glassFade|global={{ duration: 160 }}>
   <ModalLayer dim={0.55} blur={16} vis={1} z={84} onbackdrop={close}>
     <div class="card" role="dialog" aria-modal="true" aria-label={t("ui_refresh.title")} transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }}>
     <div class="head">

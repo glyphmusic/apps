@@ -8,7 +8,7 @@
 
 <script lang="ts">
   // Playlist tools, Connect and the queue share the resizable side panel.
-  import { fade } from "svelte/transition";
+  import { glassFade } from "../glass/transitions";
   import { app } from "../state.svelte";
   import Lazy from "../components/Lazy.svelte";
   const checked = $derived(app.playlistCheckId ? app.playlist(app.playlistCheckId) : undefined);
@@ -17,7 +17,7 @@
 
 <div class="wrap">
   {#key which}
-    <div class="p" data-part="side-panel-content" in:fade={{ duration: 180, delay: 30 }} out:fade={{ duration: 140 }}>
+    <div class="p" data-part="side-panel-content" in:glassFade={{ duration: 180, delay: 30 }} out:glassFade={{ duration: 140 }}>
       {#if which === "add"}
         <Lazy load={loadAddSongs} />
       {:else if which === "devices"}

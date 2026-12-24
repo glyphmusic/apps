@@ -10,5 +10,10 @@
                 <action android:name="app.glyph.debug.WIDGET_PIN" />
             </intent-filter>
         </receiver>
+        <!-- Tests of the car's pages from adb (CarProbe.java). -->
+        <receiver
+            android:name=".CarProbe"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

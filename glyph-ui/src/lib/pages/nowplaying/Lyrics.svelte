@@ -2,7 +2,8 @@
   // Synced lyrics view: zero-reflow GPU-scaled active line, true word/syllable
   // highlighting when word timings are available (LyricsPlus / lrc.red / Enhanced LRC),
   // the whole line lights up for line-synced LRC, and a critically damped
-  // scroll spring that never thrashes layout or mutates Svelte state in rAF.
+  // scroll spring. Only measure when the line or layout changes.
+  import { onDestroy } from "svelte";
   import Button from "../../components/Button.svelte";
   import EmptyState from "../../components/EmptyState.svelte";
   import Skeleton from "../../components/Skeleton.svelte";
@@ -10,7 +11,8 @@
   import LyricsEditor from "./LyricsEditor.svelte";
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
-  import { animateUi, fadeEdges } from "../../ui.svelte";
+  import { animateUi, fadeEdges, fx } from "../../ui.svelte";
+  import { Spring } from "../../glass/popup.svelte";
   import { activity } from "../../window-activity.svelte";
   import { lyr, syncKey, loadAlternatives, pick, offset } from "./lyrics-state.svelte";
   import { isRtlLyrics, lineLookup, wordFill } from "./lyric-timing";
@@ -24,7 +26,7 @@
   let frameH = $state(600), frameW = $state(600);
   const lineEls = $state<(HTMLElement | undefined)[]>([]);
   let activeLineHost: HTMLSpanElement | undefined = $state();
-  let userAt = -1e9;
+  let resumeTimer = 0;
 
   $effect(() => { void app.lyrics.key; syncKey(); });
 
@@ -45,8 +47,9 @@
   });
 
   // One animation loop for word fill and the scroll spring.
-  let vel = 0, lastT = 0;
-  let cachedLine = -1, cachedFrameH = -1, cachedFrameW = -1, cachedTarget = 0, curScroll = 0, scrollInit = false;
+  const scroll = new Spring();
+  let lastT = 0;
+  let cachedLine = -1, cachedFrameH = -1, cachedFrameW = -1, cachedTarget = 0, scrollInit = false;
 
   // Non-reactive snapshot read by rAF so switching lines never tears down the loop.
   const rt = {
@@ -64,6 +67,8 @@
   $effect(() => {
     // A font scale change can reflow every line without resizing the frame.
     void app.config.ui.text_scale;
+    void lines;
+    void frame;
     cachedLine = -1;
     rt.poke();
   });
@@ -80,15 +85,18 @@
     rt.poke();
   });
 
+  onDestroy(() => clearTimeout(resumeTimer));
+
   $effect(() => {
     if (app.view !== "now_playing") {
       scrollInit = false;
-      userAt = -1e9;
-      lastT = vel = 0;
+      clearTimeout(resumeTimer);
+      resumeTimer = lastT = 0;
       return;
     }
     if (activity.hidden) return;
-    const smooth = activity.focused;
+    const focused = activity.focused;
+    const instant = !focused || fx.reduce;
     let stop: (() => void) | undefined;
     const sleep = () => {
       stop?.();
@@ -103,82 +111,74 @@
       const el = lineEls[a];
       if (!el) return;
       const vh = f.clientHeight;
+      if (!vh) return;
       const max = Math.max(0, f.scrollHeight - vh);
       cachedTarget = Math.min(max, Math.max(0, el.offsetTop + el.offsetHeight / 2 - vh * 0.5));
-      // Start on the current line. Only subsequent line changes need the spring.
-      if (!scrollInit && vh > 0) {
-        if (performance.now() - userAt >= 4000) f.scrollTop = cachedTarget;
-        scrollInit = true;
+      if (!scrollInit || instant) {
+        lastT = 0;
+        f.scrollTop = cachedTarget;
+        scroll.snap(cachedTarget);
+      } else if (!lastT) {
+        scroll.snap(f.scrollTop);
       }
+      scrollInit = true;
     };
 
-    const step = () => {
+    const step = (now: number) => {
       if (document.hidden) return sleep();
       const f = rt.frame;
       const a = rt.active;
       if (!f || !rt.synced || a == null) {
-        vel = 0;
+        lastT = 0;
         scrollInit = false;
         return sleep();
       }
 
-      const now = performance.now();
-      if (!scrollInit || a !== cachedLine || rt.frameH !== cachedFrameH || rt.frameW !== cachedFrameW) {
+      if (!resumeTimer && (!scrollInit || a !== cachedLine || rt.frameH !== cachedFrameH || rt.frameW !== cachedFrameW)) {
         cachedLine = a;
         cachedFrameH = rt.frameH;
         cachedFrameW = rt.frameW;
         // Wrapping changes the target even when the frame height stays fixed.
         computeTarget(f, a);
-        curScroll = f.scrollTop;
-        lastT = 0;
       }
 
+      // Keep fractional movement in the spring even when scrollTop rounds it
+      // away. Preserve velocity if the next line arrives mid-animation.
+      if (!resumeTimer && scrollInit && (scroll.value !== cachedTarget || scroll.velocity)) {
+        const dt = lastT ? Math.min(.05, (now - lastT) / 1000) : 1 / 60;
+        scroll.step(cachedTarget, dt, .4, 1);
+        if (Math.abs(scroll.value - cachedTarget) < .3 && Math.abs(scroll.velocity) < 5) scroll.snap(cachedTarget);
+        f.scrollTop = scroll.value;
+        lastT = scroll.value === cachedTarget && !scroll.velocity ? 0 : now;
+      }
+
+      // Finish scrolling before dirtying styles for the word sweep.
       if (rt.fill && activeLineHost) rt.fill(activeLineHost, app.positionMsNow() + rt.off);
-      // Keep the correct line on a second screen without animating every word.
-      if (!smooth) {
-        if (now - userAt >= 4000) f.scrollTop = curScroll = cachedTarget;
-        lastT = vel = 0;
-        return sleep();
-      }
-      const fillBusy = rt.fill && rt.playing;
-
-      let scrollBusy = false;
-      if (now - userAt >= 4000) {
-        const dt = Math.min(0.05, lastT ? (now - lastT) / 1000 : 0.016);
-        lastT = now;
-        const w = 9;
-        const x = curScroll - cachedTarget;
-        vel += (-w * w * x - 2 * w * vel) * dt;
-        let next = curScroll + vel * dt;
-        if (Math.abs(next - cachedTarget) < 0.4 && Math.abs(vel) < 4) {
-          next = cachedTarget;
-          vel = 0;
-        } else {
-          scrollBusy = true;
-        }
-        if (Math.abs(next - curScroll) > 0.05) {
-          curScroll = next;
-          f.scrollTop = next;
-        }
-      } else {
-        vel = 0;
-        lastT = now;
-        curScroll = f.scrollTop;
-      }
-
-      if (!fillBusy && !scrollBusy) sleep();
+      if (!lastT && !(focused && rt.fill && rt.playing)) sleep();
     };
 
     schedule();
     return () => {
+      lastT = 0;
+      cachedLine = -1;
       rt.poke = () => {};
       sleep();
     };
   });
 
-  const touched = () => (userAt = performance.now());
+  function resume() {
+    clearTimeout(resumeTimer);
+    resumeTimer = 0;
+    cachedLine = -1;
+    rt.poke();
+  }
+  function touched() {
+    lastT = 0;
+    clearTimeout(resumeTimer);
+    resumeTimer = window.setTimeout(resume, 4000);
+  }
   function seekTo(ms: number) {
-    userAt = -1e9;
+    resume();
     app.seek(Math.max(0, (ms - off) / 1000));
   }
 
@@ -278,9 +278,7 @@
     line-height: 1.32;
     color: rgba(var(--ink), var(--a));
     transform-origin: left center;
-    transform: scale(1);
     transition: color .28s ease-out, transform .3s var(--ease);
-    will-change: transform;
   }
   .line.compact { font-size: calc(24px * var(--k) * var(--np-s, 1)); }
   .centered .line { text-align: center; transform-origin: center center; }

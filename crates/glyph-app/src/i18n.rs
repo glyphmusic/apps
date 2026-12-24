@@ -24,7 +24,13 @@ fn find(text: &str, key: &str) -> Option<String> {
     let want = format!("\"{key}\"");
     text.lines().find_map(|l| {
         let (k, v) = l.split_once('=')?;
-        (k.trim() == want).then(|| v.trim().trim_matches('"').replace("\\\"", "\"").replace("\\n", "\n"))
+        if k.trim() != want {
+            return None;
+        }
+        // Only the outer quotes: a text may end with a quote of its own.
+        let v = v.trim();
+        let v = v.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(v);
+        Some(v.replace("\\\"", "\"").replace("\\n", "\n"))
     })
 }
 

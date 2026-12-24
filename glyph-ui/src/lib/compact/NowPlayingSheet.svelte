@@ -8,7 +8,7 @@
   // then the lyrics card (accent tile), artist card, "Next in queue", and
   // song info card.
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { fade } from "svelte/transition";
+  import { fadeIn } from "../motion";
   import Cover from "../components/Cover.svelte";
   import HeroSlide from "./HeroSlide.svelte";
   import Decode from "../components/Decode.svelte";
@@ -27,6 +27,7 @@
   import IconAction from "./IconAction.svelte";
   import NpArtistCards from "./NpArtistCards.svelte";
   import VideoPlayer from "../pages/nowplaying/VideoPlayer.svelte";
+  import { lineLookup } from "../pages/nowplaying/lyric-timing";
   import { app } from "../state.svelte";
   import { audioFx } from "../audio-fx.svelte";
   import { saveMenu } from "../pages/lists/actions";
@@ -565,11 +566,11 @@
   const metaKey = $derived(metaGen > 0 ? `np-meta:${metaGen}:${trackKey(cur)}` : "");
   const lines = $derived(app.lyrics.lyrics?.synced ? app.lyrics.lyrics.lines : []);
   const showLyricLine = $derived(app.config.ui.np_lyric_line !== false);
+  const lookup = $derived(lineLookup(lines, 0));
+  // The full lyrics view follows playback itself. Keep the covered card still.
   const active = $derived.by(() => {
-    const ms = position * 1000 + (app.lyrics.lyrics?.offset_ms ?? 0);
-    let a = -1;
-    for (let i = 0; i < lines.length; i++) if ((lines[i].time_ms ?? 0) <= ms) a = i; else break;
-    return a;
+    const time = phone.lyricsOpen ? untrack(() => position) : position;
+    return lookup(time * 1000 + (app.lyrics.lyrics?.offset_ms ?? 0));
   });
   const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
   const availH = $derived(Math.max(240, bodyH - safeBottom));
@@ -866,6 +867,10 @@
 
   // Elevator transition for the single lyric line below the cover.
   $effect(() => {
+    if (phone.lyricsOpen) {
+      lyTrackKey = "";
+      return;
+    }
     const cKey = trackKey(cur);
     const i = active;
     const text = i >= 0 ? (lines[i]?.text ?? "") : "";
@@ -929,13 +934,13 @@
   let lyPlaced: HTMLDivElement | undefined;
   $effect(() => {
     const i = active;
-    if (!phone.npMounted || moving) { lyPlaced = undefined; return; }
+    if (!phone.npMounted || moving || phone.lyricsOpen) { lyPlaced = undefined; return; }
     if (i < 0 || !lyBox) return;
     const el = lyBox.children[i] as HTMLElement | undefined;
     if (!el) return;
     const first = lyPlaced !== lyBox;
     lyPlaced = lyBox;
-    lyBox.scrollTo({ top: Math.max(0, el.offsetTop - (lyBox.clientHeight - el.offsetHeight) * 0.42), behavior: first ? "instant" : "smooth" });
+    lyBox.scrollTo({ top: Math.max(0, el.offsetTop - (lyBox.clientHeight - el.offsetHeight) * 0.42), behavior: first || fx.reduce ? "instant" : "smooth" });
   });
   function carouselMove(dx: number) {
     carDragging = true;
@@ -1070,7 +1075,7 @@
       </div>
       <div data-part="now-playing-meta" class="info">
       {#if !app.videoMode && showLyricLine && lyCur}
-        <button class="line" transition:fade={{ duration: 150 }} style:margin-top="{lineMt}px" onclick={() => (phone.lyricsOpen = true)}>
+        <button class="line" transition:fadeIn={{ duration: 150 }} style:margin-top="{lineMt}px" onclick={() => (phone.lyricsOpen = true)}>
           {#if lyOut}
             {#key lyOut.id}
               <span class="line-tx" use:glide={{ end: true }} class:out-up={lyOut.dir === 1} class:out-down={lyOut.dir === -1} aria-hidden="true"><span>{lyOut.text}</span></span>
@@ -1115,7 +1120,7 @@
           <div data-part="player-time" class="times mono">
             <span>{fmtTime(position)}</span>
             {#if loopA != null}
-            <span class="loop" transition:fade={{ duration: 160 }}>
+            <span class="loop" transition:fadeIn={{ duration: 160 }}>
               {#if loopB != null}
                 <button type="button" class="loop-pill on" class:saved={loopSaved} onclick={() => app.saveLoop(cur, !loopSaved)} aria-pressed={loopSaved} aria-label={t("loop.save")}>
                   <Icon name={loopSaved ? "pin-fill" : "pin"} size={12} color={loopSaved ? "var(--accent)" : "var(--dim)"} />
@@ -1148,7 +1153,7 @@
       </div>
       </div>
       {#if rested && !app.videoMode && hasLyrics}
-        <div data-part="lyrics" class="card ly" transition:fade={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
+        <div data-part="lyrics" class="card ly" transition:fadeIn={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
           <div class="ch"><b>{t("np.mode.lyrics")}</b><span class="ex"><Icon name="maximize-2" size={15} color="#fff" /></span></div>
           <div data-part="lyrics-scroll" data-has-active={active >= 0} class="ly-scroll scroll" bind:this={lyBox} use:fadeEdges={{ top: 20, bottom: 20, minOverflow: 8 }}>
             {#if app.lyrics.loading}
@@ -1167,7 +1172,7 @@
         <NpArtistCards track={cur} onopen={close} part="about" marginTop={!hasLyrics ? cardMt : undefined} />
       {/if}
       {#if (app.videoMode ? rested : queueReady) && upcoming.length}
-        <div data-part="queue-group" class="card q" transition:fade={{ duration: 180 }} style:margin-top={app.videoMode ? `${cardMt}px` : undefined}>
+        <div data-part="queue-group" class="card q" transition:fadeIn={{ duration: 180 }} style:margin-top={app.videoMode ? `${cardMt}px` : undefined}>
           <div class="ch"><b>{t("queue.next")}</b><button class="oq" onclick={() => (app.showQueue = true)}>{t("np.open_queue")}<Icon name="chevron-right" size={14} /></button></div>
           {#each upcoming as u}
             {@const unavail = !app.isDownloaded(u.track) && isUnavailable(u.track)}

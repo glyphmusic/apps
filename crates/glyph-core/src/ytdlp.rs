@@ -669,6 +669,19 @@ impl YtDlp {
         Ok(audio)
     }
 
+    /// Saves the sound (or a small video) of a public page such as a TikTok
+    /// to `dest`. Needs yt-dlp, r-dlp only knows YouTube.
+    pub async fn fetch_page(&self, link: &str, dest: &Path) -> Result<()> {
+        let mut args = base_args(self.js.as_ref());
+        args.extend(["-f", "ba/b[height<=720]/b", "--max-filesize", "256M", "--no-part", "-o"].map(String::from));
+        // `%` starts a field in yt-dlp's file name templates.
+        args.push(dest.to_string_lossy().replace('%', "%%"));
+        args.extend(["--".into(), link.into()]);
+        run_with(self.bin()?, &args, Duration::from_secs(90), false).await?;
+        anyhow::ensure!(dest.is_file(), "yt-dlp saved no file");
+        Ok(())
+    }
+
     /// Resolves several videos in ONE yt-dlp run (the start-up cost is paid
     /// once) and fills the URL cache. Already cached / invalid ids are
     /// skipped; videos that fail are left out. Returns how many were added.

@@ -1,10 +1,11 @@
 <script lang="ts">
   // Server dashboard history: one series per day as a 2 px line over a soft
   // area, recessive grid, a crosshair with the day's value on hover / touch.
-  let { days, values, fmt, height = 150 }: { days: string[]; values: number[]; fmt: (v: number) => string; height?: number } = $props();
+  // `bare`: no grid or labels, edge to edge (the overview's large card).
+  let { days, values, fmt, height = 150, bare = false }: { days: string[]; values: number[]; fmt: (v: number) => string; height?: number; bare?: boolean } = $props();
 
   let w = $state(600);
-  const PAD_L = 44, PAD_R = 8, PAD_T = 10, PAD_B = 22;
+  const PAD_L = $derived(bare ? 0 : 44), PAD_R = $derived(bare ? 0 : 8), PAD_T = 10, PAD_B = $derived(bare ? 0 : 22);
   const max = $derived(Math.max(1, ...values) * 1.1);
   const n = $derived(values.length);
   const x = (i: number) => PAD_L + (n <= 1 ? 0 : (i / (n - 1)) * (w - PAD_L - PAD_R));
@@ -31,6 +32,7 @@
         <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
       </linearGradient>
     </defs>
+    {#if !bare}
     {#each grid as g}
       <line x1={PAD_L} x2={w - PAD_R} y1={g.y} y2={g.y} class="grid" />
       <text x={PAD_L - 8} y={g.y + 3} text-anchor="end" class="ax">{g.label}</text>
@@ -38,6 +40,7 @@
     {#each ticks as i (i)}
       <text x={x(i)} y={height - 6} text-anchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"} class="ax">{short(days[i] ?? "")}</text>
     {/each}
+    {/if}
     {#if n > 1}
       <path d={area} fill="url(#trend-fill)" />
       <path d={line} class="ln" />

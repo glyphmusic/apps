@@ -51,19 +51,9 @@ pub async fn lookup(
         .ok_or_else(|| anyhow::anyhow!("missing match"))?;
     anyhow::ensure!(!song.title.trim().is_empty() && !song.subtitle.trim().is_empty());
     // Metadata-only tracks resolve by title and artist, like a playlist import.
-    Ok(Some(Track {
-        id: format!("identify:{}", song.key),
-        source: ProviderId::MusicBrainz,
-        title: song.title,
-        artist: song.subtitle,
-        isrc: song.isrc,
-        album: None,
-        duration_ms: None,
-        cover_url: None,
-        permalink: None,
-        external_ids: Default::default(),
-        explicit: false,
-        explicit_rating: None,
-        popularity: None,
-    }))
+    let mut track = super::bare_track(ProviderId::MusicBrainz, format!("identify:{}", song.key));
+    track.title = song.title;
+    track.artist = song.subtitle;
+    track.isrc = song.isrc;
+    Ok(Some(track))
 }

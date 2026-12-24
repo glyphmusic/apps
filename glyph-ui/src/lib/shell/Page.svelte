@@ -121,7 +121,9 @@
   .fill.enter { animation: player-in .2s ease-out; }
   @keyframes player-in { from { opacity: 0; } }
   .parked { position: absolute; inset: 0; visibility: hidden; content-visibility: hidden; }
-  .page-scroll { position: absolute; inset: 0; scrollbar-width: none; -ms-overflow-style: none; }
+  .page-scroll { --pin-radius: 14px; position: absolute; inset: 0; scrollbar-width: none; -ms-overflow-style: none; }
+  /* Clip the shadow and scrolling rows to the pinned header, including during its exit. */
+  .page-scroll:has(:global(.pin-anchor)) { border-radius: var(--pin-radius) var(--pin-radius) 0 0; }
   .page-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .pg { min-height: 100%; padding: var(--page-top) var(--page-x) calc(var(--gap) * 3); }
 </style>

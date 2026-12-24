@@ -314,6 +314,9 @@ class App {
   search = $state<SearchResults>({ query: "", tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], loading: false, more: false, errors: [] });
   searchQuery = $state("");
   searchFilter = $state<SearchFilter>("all");
+  /** The search "Show all" was pressed or a filter picked for (lower case):
+   *  every result and the filters. null = only the best matches. */
+  searchAll = $state<string | null>(null);
   searchFocused = $state(false);
   identifyOpen = $state(false);
   home = $state<HomeFeeds>({ recs: [], trending: [], community_liked: [], community_played: [], new_releases: [], mixes: [], loading: true });

@@ -11,7 +11,8 @@
   // sidebar).
   import { liquid } from "../glass/glass.svelte";
   import { sideScroll } from "../scroll-intent";
-  import { fly, scale, slide } from "svelte/transition";
+  import { scale, slide } from "svelte/transition";
+  import { glassFly } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import { onWeb } from "../web";
@@ -235,7 +236,7 @@
         </button>
         {#if moreOpen}
           <button class="mback" tabindex="-1" aria-hidden="true" onclick={() => (moreOpen = false)}></button>
-          <div class="more-menu scroll" use:liquid={"panel"} class:flip={tipSide === "left"} role="menu" aria-label={t("ctx.more")} in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}>
+          <div class="more-menu scroll" use:liquid={"panel"} class:flip={tipSide === "left"} role="menu" aria-label={t("ctx.more")} in:glassFly|global={{ y: 6, duration: 140, easing: cubicOut }} out:glassFly|global={{ y: 6, duration: 110, easing: cubicOut }}>
             {#each extras as x (x.key)}
               <button class="mrow" class:on={x.on} role="menuitem" onclick={() => { moreOpen = false; x.run(); }}
                 oncontextmenu={(e) => { moreOpen = false; x.menu?.(e); }}>

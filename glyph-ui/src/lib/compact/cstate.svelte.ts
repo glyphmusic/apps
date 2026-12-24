@@ -8,6 +8,7 @@ import type { SongCredits } from "../api/song-credits";
 import { holdStill } from "../motion";
 import { pwa } from "../pwa.svelte";
 import { cornerK } from "../corners";
+import { watchSlide } from "../glass/glass.svelte";
 import { cancelWarning, closeDetail, pl } from "../settings/plugins-state.svelte";
 import { back as migrateBack, mg } from "../settings/migrate-state.svelte";
 import { setup } from "../settings/account-setup.svelte";
@@ -334,6 +335,7 @@ function slideSheet(node: HTMLElement, from: string, to: string, duration: numbe
   if (node.style.transform) node.style.willChange = "transform";
   if (duration) {
     quietWhileMoving(duration);
+    if (opening) watchSlide(duration);
     // Keep exit corners constant and release them if the slide reverses.
     const r = round ? `${(22 * cornerK("dialogs")).toFixed(1)}px` : "";
     const corners = round ? { borderRadius: `${r} ${r} 0 0` } : {};

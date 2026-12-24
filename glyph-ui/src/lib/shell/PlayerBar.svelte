@@ -5,7 +5,8 @@
   // (connect, volume, sleep, mini, queue). Right click on a control opens its menu.
   import { glassActive, liquid } from "../glass/glass.svelte";
   import { untrack } from "svelte";
-  import { fade, fly } from "svelte/transition";
+  import { fade } from "svelte/transition";
+  import { glassFly } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import ArtistLinks from "../components/ArtistLinks.svelte";
   import Icon from "../components/Icon.svelte";
@@ -192,7 +193,7 @@
     {#if cur}
       <div class="now" role="group" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
         <button class="open" data-part="player-open" onclick={() => app.navigate("now_playing")}>
-          <Cover track={cur} size={music ? 36 : tight ? 36 : dense ? 40 : 48} radius={music || glassActive() ? 9 : 6} />
+          <Cover track={cur} size={music ? 36 : 48} radius={music || glassActive() ? 9 : 6} />
           <span class="nt">
             <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
             <span data-part="player-artist" class="a">
@@ -310,8 +311,8 @@
     class="bm ink-light" use:liquid={"panel"}
     role="menu"
     tabindex="-1"
-    in:fly={{ y: 6, duration: 140, easing: cubicOut }}
-    out:fly={{ y: 6, duration: 110, easing: cubicOut }}
+    in:glassFly={{ y: 6, duration: 140, easing: cubicOut }}
+    out:glassFly={{ y: 6, duration: 110, easing: cubicOut }}
     style:left="{barMenu.x}px"
     style:bottom="{Math.max(12, window.innerHeight - barMenu.y + 6)}px"
     onclick={(e) => e.stopPropagation()}
@@ -361,13 +362,14 @@
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }
   .pill { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px; border-radius: 10px; background: rgba(255, 255, 255, .04); }
   .pill:empty { display: none; }
-  .bar.dense { padding: 0 10px; gap: 8px; }
+  /* The side padding stays: 16 px, as much as the cover has above and below. */
+  .bar.dense { gap: 8px; }
   .dense .now { gap: 4px; }
   .dense .open { gap: 8px; }
   .dense .tr { gap: 10px; }
   .dense .pill { gap: 0; padding: 0 2px; }
   .dense .seekrow { gap: 5px; }
-  .bar.tight { padding-inline: 8px; gap: 6px; }
+  .bar.tight { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
   .tight .tr { gap: 7px; }
   .tight .open { gap: 6px; }
   /* The Mac transport, track and tools share a single floating material. */

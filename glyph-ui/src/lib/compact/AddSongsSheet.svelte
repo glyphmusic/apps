@@ -1,6 +1,6 @@
 <script lang="ts">
   import { liquid } from "../glass/glass.svelte";
-  import { fade } from "svelte/transition";
+  import { glassFade } from "../glass/transitions";
   import { dialogFocus } from "../dialog-focus";
   import { t } from "../i18n.svelte";
   import ModalLayer from "../overlays/ModalLayer.svelte";
@@ -13,7 +13,7 @@
   function close() { app.addSongs = null; }
 </script>
 
-<div class="mobile" transition:fade|global={{ duration: fx.reduce ? 0 : 160 }}>
+<div class="mobile" transition:glassFade|global={{ duration: fx.reduce ? 0 : 160 }}>
   <ModalLayer z={80} onbackdrop={close}>
     <div class="sheet" role="dialog" use:liquid={"panel"} aria-modal="true" aria-label={t("add.title")} tabindex="-1"
       use:dialogFocus in:sheetIn|global out:sheetOut|global

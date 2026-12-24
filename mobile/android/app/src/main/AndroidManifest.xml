@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
+    <!-- Glyph's own player page in Android Auto (CarScreens). -->
+    <uses-permission android:name="androidx.car.app.MEDIA_TEMPLATES" />
+
     <queries>
         <!-- Detect Xiaomi HyperOS rear display support to suggest the matching APK. -->
         <package android:name="com.xiaomi.subscreencenter" />
@@ -21,10 +24,21 @@
 
     <application
         android:label="${appLabel}"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/app_icon"
         android:theme="@style/Theme.Glyph"
         android:networkSecurityConfig="@xml/network_security"
         android:hasCode="true">
+
+        <!-- Android Auto lists Glyph as a media app (CarLibrary.java). -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="8" />
+        <meta-data
+            android:name="androidx.car.app.theme"
+            android:resource="@style/Theme.Glyph.Car" />
 
         <activity
             android:name=".MainActivity"
@@ -105,7 +119,7 @@
             android:name=".LauncherGlyph"
             android:targetActivity=".MainActivity"
             android:label="${appLabel}"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/app_icon"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
@@ -117,7 +131,7 @@
             android:name=".LauncherEmber"
             android:targetActivity=".MainActivity"
             android:label="${appLabel}"
-            android:icon="@mipmap/ic_launcher_ember"
+            android:icon="@mipmap/app_icon_ember"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -129,7 +143,7 @@
             android:name=".LauncherOcean"
             android:targetActivity=".MainActivity"
             android:label="${appLabel}"
-            android:icon="@mipmap/ic_launcher_ocean"
+            android:icon="@mipmap/app_icon_ocean"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -141,7 +155,7 @@
             android:name=".LauncherForest"
             android:targetActivity=".MainActivity"
             android:label="${appLabel}"
-            android:icon="@mipmap/ic_launcher_forest"
+            android:icon="@mipmap/app_icon_forest"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -153,7 +167,7 @@
             android:name=".LauncherViolet"
             android:targetActivity=".MainActivity"
             android:label="${appLabel}"
-            android:icon="@mipmap/ic_launcher_violet"
+            android:icon="@mipmap/app_icon_violet"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -165,7 +179,7 @@
             android:name=".LauncherCrimson"
             android:targetActivity=".MainActivity"
             android:label="${appLabel}"
-            android:icon="@mipmap/ic_launcher_crimson"
+            android:icon="@mipmap/app_icon_crimson"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -177,7 +191,7 @@
             android:name=".LauncherMono"
             android:targetActivity=".MainActivity"
             android:label="${appLabel}"
-            android:icon="@mipmap/ic_launcher_mono"
+            android:icon="@mipmap/app_icon_mono"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -272,5 +286,23 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_liked" />
         </receiver>
+
+        <!-- Glyph's own pages in Android Auto, built like the phone app. Cars that
+             do not allow them show the media browser above (CarScreens.java). -->
+        <service
+            android:name=".CarScreens"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <action android:name="androidx.car.app.media.action.SHOW_MEDIA_PLAYBACK" />
+                <category android:name="androidx.car.app.category.MEDIA" />
+            </intent-filter>
+        </service>
+
+        <!-- Covers of the list a car shows; checks who asks (CarArt.java). -->
+        <provider
+            android:name=".CarArt"
+            android:authorities="${applicationId}.carart"
+            android:exported="true" />
     </application>
 </manifest>

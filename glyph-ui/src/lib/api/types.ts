@@ -685,6 +685,8 @@ export interface SearchResults {
   mixes?: DailyMix[];
   /** Number of top songs shown above artist rows when a song outranks artists. */
   lead_tracks?: number;
+  /** How many of the first songs are the best matches (shown before "Show all"). */
+  top?: number;
   loading: boolean;
   more: boolean;
   error?: string | null;
@@ -898,7 +900,7 @@ export interface McpScreenshot {
 /** Events the backend pushes (Tauri `listen`). */
 export interface BackendEvents {
   embed: { url?: string; visible: boolean };
-  identify: { job: number } & ({ hit: [number, Track] } | { phase: "decode" | "lookup" | "library"; done: number; total: number });
+  identify: { job: number } & ({ hit: [number, Track] } | { phase: "decode" | "lookup" | "library" | "listening"; done: number; total: number });
   player: Partial<PlayerState>;
   queue: QueueState;
   library: Library;

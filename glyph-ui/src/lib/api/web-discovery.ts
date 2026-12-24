@@ -9,10 +9,11 @@ import type { Handler } from "./web";
 import { server, type SearchEvent } from "./web-server";
 import { load, save, saveSoon } from "./web-store";
 import { exportTaste, importTaste } from "./web-taste-sync";
-import { albumsOf, mergeInto, norm, normAmp, webTrackScore } from "./web-tracks";
+import { Places, SearchRank } from "./search-rank";
+import { albumsOf, mergeInto, norm, normAmp } from "./web-tracks";
 import { highQualityUrl, lowBannerUrl, lowQualityUrl, mediumBannerUrl, mediumQualityUrl } from "../images";
 import { filterTrackByEnabled } from "../settings/sources";
-import { fuzzyMatchText, splitArtistQuery, splitMatchScore } from "../fuzzy";
+import { fuzzyMatchText, splitArtistQuery } from "../fuzzy";
 import {
   activeBreaks,
   artistGenres,
@@ -49,6 +50,7 @@ interface DiscoveryHost {
 }
 
 const HOME_TTL = 10 * 60_000;
+const MAX_ARTIST_NAME = 40;
 const ARTIST_META_TTL_MS = 14 * 24 * 3600_000;
 function loadWebArtistMeta(): [string, ArtistMetaItem & { savedAt?: number }][] {
   const saved = load<[string, ArtistMetaItem & { savedAt?: number }][]>("artist_meta_v2") ?? [];
@@ -72,6 +74,15 @@ function saveWebArtistMetaSoon(m: Map<string, ArtistMetaItem & { savedAt?: numbe
   }, 1000);
 }
 
+/** Everything one search found, before copies are left out. */
+interface SearchFound {
+  ranking: SearchRank;
+  tracks: Track[];
+  places: Places;
+  /** `source:id` -> score. Later pages change none: their songs go below. */
+  scores: Map<string, number>;
+}
+
 /** Search and recommendations always read the current library, including after an account switch. */
 export class WebDiscovery {
   constructor(private host: DiscoveryHost) {}
@@ -79,7 +90,7 @@ export class WebDiscovery {
   private get library() { return this.host.library(); }
   private get config() { return this.host.config(); }
   tasteStore = { ...emptyTasteStore(), ...(load<Partial<LocalTasteStore>>("taste") ?? {}) };
-  private search: { query: string; page: number; results: SearchResults; abort: AbortController } | null = null;
+  private search: { query: string; page: number; results: SearchResults; abort: AbortController; found: SearchFound } | null = null;
   private home: { at: number; feeds: HomeFeeds } | null = null;
   /** The Home request on its way, shared by everyone who asks meanwhile. */
   private homeRequest: Promise<HomeFeeds> | null = null;
@@ -186,11 +197,13 @@ export class WebDiscovery {
     if (!prev || page === 0) this.search?.abort.abort();
     const abort = prev && page > 0 ? prev.abort : new AbortController();
     const base: SearchResults = prev && page > 0 ? prev.results : { query, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], mixes: [], loading: true, more: false, errors: [] };
-    const s = { query, page, results: { ...base, loading: true }, abort };
+    const theme = page === 0 ? extractWebTheme(query) : null;
+    const found: SearchFound = prev && page > 0
+      ? prev.found
+      : { ranking: new SearchRank(query, Boolean(theme)), tracks: [], places: new Places(), scores: new Map() };
+    const s = { query, page, results: { ...base, loading: true }, abort, found };
     this.search = s;
     let got = 0;
-    const split = page === 0 ? splitArtistQuery(query) : null;
-    const theme = page === 0 ? extractWebTheme(query) : null;
     let themeServer: TasteThemeResponse | null = null;
     const today = todayDateKey();
     const nowS = Math.floor(Date.now() / 1000);
@@ -207,33 +220,46 @@ export class WebDiscovery {
     // Merging a provider upgrade replaces the track object. Only new or
     // replaced entries need a fresh score as the search stream fills up.
     const scores = new WeakMap<Track, number>();
+    // What the listener likes breaks ties between equally good matches.
+    const liked = new Set(cfg.enabled ? this.library.liked.map(trackKey) : []);
+    const followed = new Set(cfg.enabled ? this.library.followed.map(norm) : []);
+    const picked = new Set(cfg.enabled ? this.library.search_history.flatMap((h) => (h.kind === "song" ? [trackKey(h.track)] : [])) : []);
+    const personal = (track: Track) => {
+      const key = trackKey(track);
+      return (liked.has(key) ? 1 : 0) + (picked.has(key) ? 0.8 : 0) + (followed.has(norm(primaryArtist(track.artist))) ? 1.2 : 0);
+    };
     const score = (track: Track) => {
+      const id = `${track.source}:${track.id}`;
+      if (page > 0) return found.scores.get(id) ?? -Infinity;
       let value = scores.get(track);
       if (value === undefined) {
-        value = webTrackScore(track, query) + (split ? splitMatchScore(track, split) : 0);
+        value = found.ranking.score(track, found.places.of(track), personal(track));
         scores.set(track, value);
+        found.scores.set(id, value);
       }
       return value;
     };
     const rank = (r: SearchResults) => {
-      if (r.tracks.length > 1) r.tracks.sort((a, b) => score(b) - score(a));
+      found.tracks.sort((a, b) => { const x = score(a), y = score(b); return x === y ? 0 : y > x ? 1 : -1; });
+      const shown = found.ranking.arrange(found.tracks, score);
+      r.tracks = shown.tracks;
+      r.top = shown.top;
       r.artists = this.artistsOf(r.tracks, query);
       // Allow strong / popular songs to lead above artist rows.
       const qn = normAmp(query);
       const topA = r.artists[0] ? normAmp(r.artists[0].name) : "";
-      const artistExact = Boolean(topA && (topA === qn || (topA.startsWith(qn) && qn.length >= 4 && !qn.includes(" "))));
+      const artistExact = Boolean(topA && (found.ranking.namesArtist(topA) || (topA.startsWith(qn) && qn.length >= 4 && !qn.includes(" "))));
       const topT = r.tracks[0];
       if (topT && r.artists.length) {
         const topSc = score(topT);
-        const topTitle = normAmp(topT.title);
-        const titleExact = topTitle === qn || topTitle.startsWith(`${qn} (`) || topTitle.startsWith(`${qn} [`);
+        const titleExact = found.ranking.namesTitle(topT);
         const pop = topT.popularity ?? 0;
-        const wins = (titleExact && (!artistExact || pop >= 65)) || (!artistExact && (topSc >= 4.0 || (pop >= 72 && topSc >= 2.2)));
+        const wins = (titleExact && (!artistExact || pop >= 65)) || (!artistExact && (topSc >= 4.2 || (pop >= 72 && topSc >= 2.8)));
         r.lead_tracks = wins ? 1 : 0;
       } else {
         r.lead_tracks = 0;
       }
-      r.albums = albumsOf(r.tracks).slice(0, 10);
+      r.albums = albumsOf(found.tracks).slice(0, 10);
     };
     const update = (final = false) => {
       const r = s.results;
@@ -272,10 +298,12 @@ export class WebDiscovery {
       const enabled = this.config.providers.enabled;
       const onEv = (e: SearchEvent) => {
         if (e.event === "results") {
-          const tracks = e.tracks.map((t) => filterTrackByEnabled(t, enabled)).filter((t): t is Track => t !== null);
+          const tracks = e.tracks.map((t) => filterTrackByEnabled(t, enabled))
+            .filter((t): t is Track => t !== null && found.ranking.relevant(t));
           if (!tracks.length) return;
           got += tracks.length;
-          mergeInto(s.results.tracks, tracks);
+          if (page === 0) found.places.note(e.provider, tracks);
+          mergeInto(found.tracks, tracks);
           rank(s.results);
           update(false);
         } else if (e.event === "provider_error" && enabled.includes(e.provider)) {
@@ -305,16 +333,21 @@ export class WebDiscovery {
     const q = norm(query);
     const splitA = splitArtistQuery(query);
     const sa = splitA ? norm(splitA.artist) : "";
+    const lead = tracks[0] ? norm(primaryArtist(tracks[0].artist)) : "";
     const count = new Map<string, { name: string; n: number; first: number; track: Track }>();
     tracks.forEach((t, i) => {
       const name = primaryArtist(t.artist);
       const k = norm(name);
-      if (!k) return;
+      // Longer ones are video titles in the wrong field.
+      if (!k || k.length > MAX_ARTIST_NAME) return;
       const c = count.get(k);
       if (c) c.n++; else count.set(k, { name, n: 1, first: i, track: t });
     });
     const hits = (name: string) => {
       const n = norm(name);
+      if (n === q || n === sa) return 4;
+      // The artist of the best song, then artists that share a word with the search.
+      if (n === lead) return 3;
       if ((q && (n.includes(q) || q.includes(n))) || (sa && (n.includes(sa) || sa.includes(n)))) return 2;
       return Number(Boolean(q && fuzzyMatchText(n, sa || q)));
     };

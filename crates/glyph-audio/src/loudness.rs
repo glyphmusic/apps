@@ -472,7 +472,8 @@ impl Leveller {
 
     /// How far the song's loudest peak stays under -1 dBFS at its gain
     /// (dB, never below 0). The equalizer spends this room on boosts first.
-    /// Without a measurement the peak counts as 0 dBFS.
+    /// Without a measurement, or with normalization off, the peak counts as
+    /// 0 dBFS.
     pub fn room_db(&self) -> f32 {
         self.room
     }
@@ -480,7 +481,10 @@ impl Leveller {
     fn update_room(&mut self, shared: &TrackLoudness) {
         // Keep real peaks above 0 dBFS (lossy AAC/MP3 masters often decode to
         // +1..+2.3 dBFS); clamping to 0 dBFS hid that overshoot from EQ headroom.
-        let peak = shared.known().or(self.live).map_or(0.0, |a| a.peak_db);
+        // With normalization off the peak always counts as 0 dBFS: a
+        // measurement arriving in the middle of a song (a quiet intro after
+        // LIVE_SECONDS) made the equalizer turn the whole song up.
+        let peak = if is_normalized() { shared.known().or(self.live).map_or(0.0, |a| a.peak_db) } else { 0.0 };
         // While the gain moves, the larger of now and where it goes.
         let g = self.target_db.max(lin_to_db(self.gain));
         self.room = (CEILING_DB - (peak + g)).max(0.0);
@@ -1459,6 +1463,37 @@ mod eq_tests {
         crate::eq::set(false, [0.0; 10]);
         set(Level::Normal, true);
         assert!(lm1 < lm0 - 2.5, "no room made: mids {lm0:.1} -> {lm1:.1}");
+    }
+
+    #[test]
+    fn normalize_off_with_bass_boost_keeps_one_volume() {
+        // A quiet intro longer than LIVE_SECONDS: measuring it must not give
+        // the equalizer more room and turn the song up in the middle.
+        let _g = super::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let rate = 8_000;
+        set(Level::Loud, false);
+        crate::eq::set(true, [6.0, 5.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        crate::eq::set_extras(0.0, 0.0);
+        let shared = TrackLoudness::default();
+        let mut l = Leveller::new(rate, 2);
+        let mut e = crate::eq::Equalizer::new(rate, 2);
+        let mut out = vec![];
+        for i in 0..rate as usize * 24 {
+            if i == rate as usize * 20 {
+                shared.set_known(Analysis { lufs: -20.0, peak_db: -8.0 });
+            }
+            let s = 0.1 * (TAU * 1000.0 * i as f32 / rate as f32).sin();
+            for _ in 0..2 {
+                let y = l.gain(s, &shared);
+                e.set_room(l.room_db());
+                out.push(l.limit(e.process(y)));
+            }
+        }
+        crate::eq::set(false, [0.0; 10]);
+        set(Level::Normal, true);
+        let at = |sec: usize| bands(rate, &out[sec * rate as usize * 2..(sec + 1) * rate as usize * 2]).1;
+        let (start, live, known) = (at(5), at(18), at(22));
+        assert!((live - start).abs() < 0.05 && (known - start).abs() < 0.05, "volume moved: {start:.1} -> {live:.1} -> {known:.1} dB");
     }
 
     #[test]

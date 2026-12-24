@@ -40,7 +40,7 @@ pub use profile::{
     build_profile, ArtistAffinityInsight, ArtistDislikeInsight, ListeningHabits, TasteProfile,
     VersionInsight, WeightedTag,
 };
-pub use search::{matches_phrases, parse_query, score};
+pub use search::{matches_phrases, parse_query, score, Arranged, Places, SearchQuery};
 pub use signals::{
     ArtistSignal, CachedArtistTags, CollabCache, IntentAction, SessionEvent, TasteActivity,
     TasteData, TrackSignal, VersionSignal,

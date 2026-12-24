@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { fade, scale, slide } from "svelte/transition";
+  import { glassFade } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import { app } from "../state.svelte";
   import { phone } from "../compact/cstate.svelte";
@@ -29,7 +30,7 @@
   const visibilityError = () => new Error(t("dialog.playlist.public.unavailable"));
   // Rules most people never touch stay folded away; open when one is set.
   const advCount = $derived([draft.downloaded, draft.clean, draft.excludeRecent, draft.energy !== "any"].filter(Boolean).length);
-  let showAdv = $state(advCount > 0);
+  let showAdv = $state(untrack(() => advCount > 0));
   let panel: HTMLDivElement;
   let name: HTMLInputElement;
 
@@ -142,7 +143,7 @@
   }
 </script>
 
-<div class:mobile={app.compact} transition:fade|global={{ duration: fx.reduce ? 0 : 150 }}>
+<div class:mobile={app.compact} transition:glassFade|global={{ duration: fx.reduce ? 0 : 150 }}>
   <ModalLayer z={90} onbackdrop={close}>
     <div class="panel" data-part="dialog" role="dialog" aria-modal="true" aria-label={title} tabindex="-1"
       bind:this={panel} onkeydown={keepFocus} transition:scale|global={{ start: .97, duration: fx.reduce ? 0 : 180, easing: cubicOut }}>

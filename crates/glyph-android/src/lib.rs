@@ -277,30 +277,36 @@ fn take_open_url() -> Option<String> {
 
 fn fetch_cover_if_needed(core: &Arc<Core>, track: &Track, cache: &Arc<Mutex<(Option<String>, Option<PathBuf>, bool)>>) -> Option<PathBuf> {
     let key = track_key(track);
-    let need_fetch = {
-        let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let c = cache.lock().unwrap_or_else(|e| e.into_inner());
         if c.0.as_deref() == Some(&key) {
             return c.1.clone();
         }
-        c.0 = Some(key.clone());
-        c.1 = None;
-        c.2 = true;
-        true
-    };
-    if need_fetch {
-        if let Some(b) = core.backend() {
-            let track = track.clone();
-            let cache = cache.clone();
-            glyph_app::rt::spawn(async move {
-                let path = b.cover(&track).await.ok().flatten();
-                let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
-                if c.0.as_deref() == Some(&key) {
-                    c.1 = path;
-                    c.2 = false;
-                }
-            });
-        }
     }
+    // Right after the start there is no backend yet: the next tick asks again.
+    let b = core.backend()?;
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = (Some(key.clone()), None, true);
+    let track = track.clone();
+    let cache = cache.clone();
+    glyph_app::rt::spawn(async move {
+        // A dead spot must not leave the song without its cover.
+        for wait in [0, 5, 20] {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            if cache.lock().unwrap_or_else(|e| e.into_inner()).0.as_deref() != Some(&key) {
+                return;
+            }
+            let path = b.cover(&track).await.ok().flatten();
+            let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
+            if c.0.as_deref() != Some(&key) {
+                return;
+            }
+            if path.is_some() {
+                c.1 = path;
+                c.2 = false;
+                return;
+            }
+        }
+    });
     None
 }
 
@@ -1300,6 +1306,28 @@ pub extern "system" fn Java_app_glyph_PlaybackService_nativeOtherAudioForget<'lo
     _class: JClass<'local>,
 ) {
     glyph_app::other_audio::forget();
+}
+
+/// One request of the car's screen (`glyph_app::car`), answered as JSON.
+/// Blocks while songs or covers load, so Java calls it on worker threads.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_glyph_PlaybackService_nativeCar<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    cmd: JString<'local>,
+    arg: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> jni::errors::Result<JString<'local>> {
+        let (cmd, arg) = (cmd.try_to_string(env)?, arg.try_to_string(env)?);
+        let answer = STATE.get().cloned().and_then(|state| {
+            state.rt.block_on(async {
+                let asked = glyph_app::car::call(&state.core, &cmd, &arg);
+                tokio::time::timeout(std::time::Duration::from_secs(25), asked).await.ok()
+            })
+        });
+        env.new_string(answer.unwrap_or(Value::Null).to_string())
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 /// A voice assistant asked the media session to play something

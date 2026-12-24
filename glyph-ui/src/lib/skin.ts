@@ -267,7 +267,8 @@ export function pulseSkinAction(action: SkinSongAction) {
   const bar =
     (cover?.closest("[inert]") ? null : cover) ??
     document.querySelector<HTMLElement>('[data-part="player-bar"], [data-part="mini-player"], [data-part="mini-bar"]');
-  if (bar) {
+  // The phone keeps its folded mini player in the page, without a box.
+  if (bar?.getClientRects().length) {
     const wind = action === "next" ? -28 : action === "prev" ? 28 : 0;
     const count = action === "next" || action === "prev" || action === "play" ? 9 : 6;
     pulseSkinType(bar, { wind, count, drop: action === "seek" ? 0.06 : 0.12 });

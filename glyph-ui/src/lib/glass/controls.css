@@ -7,6 +7,18 @@ html.liquid-glass {
   --rg-focus: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
+/* Phones: each blurred button breaks the frame into another render pass, and
+   nothing scrolls behind the header. A denser tint looks the same there. */
+html.liquid-glass.compact {
+  --rg-filter: none;
+  --rg-surface: rgb(29 30 35 / calc(.52 + .40 * var(--glass-tint)));
+}
+
+/* Behind the open settings App.svelte blurs the whole window. Glass inside
+   that blur costs a render pass per surface and cannot be seen. */
+html.liquid-glass body .root.dim { --rg-filter: none; }
+html.liquid-glass body .root.dim [data-liquid]::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
 /* Preserve the layout's existing small, regular and large hit areas. */
 html.liquid-glass body :is(
   button[data-glass-control], button[data-part="filter"], button.btn.text,
@@ -18,8 +30,9 @@ html.liquid-glass body :is(
   button.swatch[aria-pressed], button.th[aria-pressed], .swatches button.sw,
   button.play, button.bar-play, button.center-play, button[data-control="play"],
   button[data-part="play-button"], [role="button"].p34,
-  button.act:is(.sec, .pri), [data-part="transport"] > button,
-  [data-part="title-start"] button.nb, [data-part="title-end"] :is(.install,.gs)
+  button.act:is(.sec, .pri, .start, .good, .bad, .skip), [data-part="transport"] > button,
+  button.about-btn, button.gchip, button.mtab, button.strip, .hr-pills button.pill, .acts > button.chk, .meta > button.rf, .gd button:is(.ok, .back), .pop button:is(.more, .mark-all, .x),
+  [data-part="title-start"] button.nb, [data-part="title-end"] :is(.install,.gs,.up,.indicator,.pfp,.connecting), button.indicator.mobile
 ) {
   --rg-button: 1;
   border-radius: 999px;
@@ -51,14 +64,14 @@ html.liquid-glass body button.btn.danger {
   background-color: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 html.liquid-glass body :is(button.fb, button.follow, button.hi, button.act-pill,
-  button.pill-btn, button.act.sec, button.act-ic, button.plus, button.ia[aria-label],
+  button.pill-btn, button.act.sec, button.act-ic, button.plus, button.ia[aria-label], button.indicator.mobile,
   button.s-btn, button.reset, button.close, .hero .acts button.act,
   [data-part="history"]) {
   background-color: var(--rg-fill);
   box-shadow: var(--rg-edge);
 }
-html.liquid-glass body :is(button.fb, button.hi, button.ia[aria-label], button.pill-btn,
-  [data-part="history"]):not(:where([data-liquid], [role="dialog"], [data-part="now-playing"]) *) {
+html.liquid-glass body :is(button.fb, button.hi, button.ia[aria-label], button.indicator.mobile, button.pill-btn,
+  button.about-btn:not(.mob-info *), .view-picker, [data-part="history"]):not(:where([data-liquid], [role="dialog"], [data-part="now-playing"]) *) {
   background-color: var(--rg-surface);
   -webkit-backdrop-filter: var(--rg-filter);
   backdrop-filter: var(--rg-filter);
@@ -116,8 +129,20 @@ html.liquid-glass body [data-part="search-mix"] button.pl {
   --rg-play-ink: #fff;
   background: rgb(12 13 16 / calc(.46 + .32 * var(--glass-tint)));
   box-shadow: var(--rg-edge), 0 3px 10px rgb(0 0 0 / .24);
+}
+html.liquid-glass body .ctrl-l button.cbtn:first-child,
+html.liquid-glass body [data-part="search-mix"] button.pl {
   -webkit-backdrop-filter: var(--rg-filter);
   backdrop-filter: var(--rg-filter);
+}
+/* Every card carries these buttons, invisible until it is hovered. A blur
+   gives even an invisible button its own layer, 79 of them on Home. */
+@media (hover: hover) {
+  html.liquid-glass body .card:is(:hover, :focus-within) button:is(.play:has(> [data-play-glyph]), .save[aria-pressed]),
+  html.liquid-glass body :is(.card, .row, .cv):is(:hover, :focus-within) .pp:has(> [data-play-glyph]) {
+    -webkit-backdrop-filter: var(--rg-filter);
+    backdrop-filter: var(--rg-filter);
+  }
 }
 
 html.liquid-glass body [data-part="history"] {
@@ -125,19 +150,34 @@ html.liquid-glass body [data-part="history"] {
   background-color: rgb(170 178 195 / .11);
   box-shadow: var(--rg-edge);
 }
+/* The closed search of the phone library is one of the round header buttons. */
+html.liquid-glass body .lsbar:not(.open) {
+  border-radius: 999px;
+  background-color: var(--rg-surface);
+  box-shadow: var(--rg-edge);
+}
+/* Small groups of plain buttons share one capsule. */
+html.liquid-glass body :is(.view-picker, .modes, .pop[data-liquid] .seg) {
+  border-radius: 999px;
+  border-color: transparent;
+  box-shadow: var(--rg-edge);
+}
+html.liquid-glass body .pop[data-liquid] .seg > button { border-radius: 999px; }
+html.liquid-glass body .gd { border-radius: 22px; }
 /* The surrounding bar already provides glass, as in showcase/player.rs. */
 html.liquid-glass body [data-part="player-bar"] [data-part="player-tools"] {
   background: transparent;
   padding-inline: 0;
 }
-html.liquid-glass body [data-part="now-playing"] [data-part="player-tools"] .dv {
-  padding-inline-start: 14px;
-  border-radius: inherit;
-}
 html.liquid-glass body :is([data-part="history"],[data-part="transport"],[data-part="player-tools"])
   button:not([data-control="play"]):is(:hover,:focus-visible),
 html.liquid-glass body [data-part="mini-bar"]:not(.stacked) button.play:is(:hover,:focus-visible) {
   background-color: var(--rg-fill);
+}
+/* Now Playing on phones: a plain row under the transport, without a bar. */
+html.liquid-glass body [data-part="now-playing"] [data-part="player-tools"] button.dv {
+  border-radius: 999px;
+  background: none;
 }
 
 /* press.rs supplies the live shape. Suppress the older scale-down while

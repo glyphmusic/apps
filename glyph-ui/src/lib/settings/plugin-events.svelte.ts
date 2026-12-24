@@ -55,10 +55,11 @@ export async function initPluginEvents() {
     else if (e.kind === "view") app.openPluginPage(e.id);
     else if (e.kind === "open_url") askOpenUrl(e);
     else if (e.kind === "search") {
-      if (e.filter) app.searchFilter = e.filter;
       // run: false only fills the field (ui.search with { run: false }).
       if (e.run === false) { app.setQuery(e.query, false); app.navigate("search"); }
       else app.searchFor(e.query);
+      // After the search started: a new one begins with the best matches.
+      if (e.filter) { app.searchFilter = e.filter; app.searchAll = e.query.trim().toLowerCase(); }
     }
     else if (e.kind === "navigate") openForPlugin(e.to, e.id);
     else if (e.kind === "artist") app.openArtistPage(e.name);

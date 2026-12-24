@@ -16,6 +16,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.PowerManager;
+import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.view.View;
@@ -177,6 +178,7 @@ final class GlyphWidgets {
             if (!hasLiked && !hasPlaylists) {
                 return;
             }
+            PlaybackService.libraryChanged();
             Context app = ctx.getApplicationContext();
             LibrarySummary prev = currentLibrary(app);
             int likedCount = hasLiked
@@ -224,6 +226,11 @@ final class GlyphWidgets {
         }
         if (raw.startsWith("file://")) {
             return raw.substring(7);
+        }
+        if (raw.startsWith("https://glyph.localhost/__asset__?")) {
+            // Host::asset_url in glyph-android: the page's address of a local file.
+            String path = Uri.parse(raw).getQueryParameter("path");
+            return path == null ? "" : path;
         }
         return raw.startsWith("/") ? raw : "";
     }
@@ -527,7 +534,7 @@ final class GlyphWidgets {
         return b;
     }
 
-    private static Bitmap decode(String path, int sizePx, float radius) {
+    static Bitmap decode(String path, int sizePx, float radius) {
         if (path == null || path.isEmpty()) {
             return null;
         }

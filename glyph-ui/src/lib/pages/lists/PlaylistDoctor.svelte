@@ -3,7 +3,7 @@
   import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   import { tick, untrack } from "svelte";
   import { dialogFocus } from "../../dialog-focus";
-  import { fade } from "svelte/transition";
+  import { glassFade } from "../../glass/transitions";
   import type { Playlist, Track } from "../../api/types";
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
@@ -264,7 +264,7 @@
     {@render content()}
   </section>
 {:else}
-  <div class="mobile" transition:fade|global={{ duration: fx.reduce ? 0 : 160 }}>
+  <div class="mobile" transition:glassFade|global={{ duration: fx.reduce ? 0 : 160 }}>
     <ModalLayer z={80} onbackdrop={close}>
       <div class="panel" data-part="dialog" role="dialog" aria-modal="true" aria-labelledby="playlist-check-title" tabindex="-1"
         bind:this={panel} use:dialogFocus class:settle={pull === 0} style:transform={pull ? `translateY(${pull}px)` : undefined}

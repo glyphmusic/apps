@@ -7,12 +7,15 @@ function smooth(from: number, to: number, value: number) {
 
 // widgets/popup.rs. Clip the full-size rows while the glass grows from
 // the button. Resizing the actual scroll area would move the selected row.
+// The panel around both stays untouched: with a clip or an opacity of its own
+// the browser would drop the blur until the last frame (glass.css, --rg-inset).
 export function comboPopup(node: HTMLElement, button: HTMLElement, reduce: boolean) {
   // Zero-duration outros run synchronously inside Svelte's render phase.
   if (reduce) return { duration: 0 };
   const anchor = button.getBoundingClientRect();
   const panel = node.querySelector<HTMLElement>(".list")!;
   const rows = panel.querySelector<HTMLElement>(".list-in")!;
+  const bar = panel.querySelector<HTMLElement>(".osb");
   const full = panel.getBoundingClientRect();
   const cx = anchor.left - full.left + (anchor.width - full.width) / 2;
   const cy = anchor.top - full.top + (anchor.height - full.height) / 2;
@@ -32,8 +35,9 @@ export function comboPopup(node: HTMLElement, button: HTMLElement, reduce: boole
       if (t === target) {
         // Keep the trigger hidden until the first closing frame takes over.
         button.style.opacity = target ? "0" : "";
-        panel.style.clipPath = panel.style.opacity = "";
-        rows.style.filter = rows.style.translate = rows.style.opacity = "";
+        for (const key of ["--rg-inset", "--rg-round", "--rg-enter", "--rg-depth-shadow"]) panel.style.removeProperty(key);
+        rows.style.filter = rows.style.translate = rows.style.opacity = rows.style.clipPath = "";
+        if (bar) bar.style.opacity = "";
         return;
       }
       const x = cx * (1 - center.value), y = cy * (1 - center.value);
@@ -42,9 +46,15 @@ export function comboPopup(node: HTMLElement, button: HTMLElement, reduce: boole
       const radius = 22 + (anchor.height / 2 - 22) * (1 - fade.value);
       const presence = smooth(0, .4, fade.value);
       button.style.opacity = String(1 - presence);
-      panel.style.opacity = String(presence);
-      panel.style.clipPath = `inset(${h+y}px ${w-x}px ${h-y}px ${w+x}px round ${radius}px)`;
-      rows.style.translate = `${x * .6}px ${y * .6}px`;
+      const tx = x * .6, ty = y * .6;
+      panel.style.setProperty("--rg-enter", String(presence));
+      panel.style.setProperty("--rg-inset", `${h+y}px ${w-x}px ${h-y}px ${w+x}px`);
+      panel.style.setProperty("--rg-round", `${radius}px`);
+      // The shadow belongs to the full-size panel. Bring it in as the glass gets there.
+      panel.style.setProperty("--rg-depth-shadow", `0 14px 34px rgb(0 0 0 / ${.26 * smooth(.7, 1, size.value)})`);
+      if (bar) bar.style.opacity = "0";
+      rows.style.translate = `${tx}px ${ty}px`;
+      rows.style.clipPath = `inset(${h+y-ty}px ${w-x+tx}px ${h-y+ty}px ${w+x-tx}px round ${radius}px)`;
       rows.style.opacity = String(smooth(.30, .85, fade.value));
       const blur = 10 * (1 - smooth(.30, .95, fade.value));
       rows.style.filter = blur > .5 ? `blur(${blur}px)` : "";

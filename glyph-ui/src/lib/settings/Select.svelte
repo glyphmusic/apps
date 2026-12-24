@@ -4,6 +4,7 @@
   import { comboPopup } from "../glass/combo";
   import { onDestroy, tick } from "svelte";
   import { fly } from "svelte/transition";
+  import { glassFly } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import SwapText from "../components/SwapText.svelte";
@@ -319,7 +320,7 @@
           bind:this={subEl}
           role="menu"
           style:top="{subTop}px"
-          transition:fly={{ x: subFlip ? 6 : -6, duration: combo && fx.reduce ? 0 : 120, easing: cubicOut }}
+          transition:glassFly={{ x: subFlip ? 6 : -6, duration: combo && fx.reduce ? 0 : 120, easing: cubicOut }}
         >
           <div class="sub-box" use:liquid={"panel"}>
             <div class="list-in scroll" class:overlay={combo} bind:this={subScrollEl} use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>

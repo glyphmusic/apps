@@ -181,6 +181,9 @@ fn tls_connect(addr: SocketAddr) -> std::io::Result<Tls> {
     tcp.set_nodelay(true)?;
     tcp.set_read_timeout(Some(Duration::from_millis(200)))?;
     tcp.set_write_timeout(Some(Duration::from_secs(5)))?;
+    // Deprecated for its missing post-quantum key exchange, which Cast devices
+    // on the home network do not offer. The other provider needs a C toolchain.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()

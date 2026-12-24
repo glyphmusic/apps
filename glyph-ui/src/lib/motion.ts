@@ -17,6 +17,13 @@ export function holdingStill(): boolean {
   return performance.now() < quietUntil;
 }
 
+/** svelte's `fade` for elements that rest at full opacity. The original reads
+ *  the computed opacity first, which lays the page out in the middle of
+ *  building it. */
+export function fadeIn(_node: Element, { delay = 0, duration = 400 } = {}): TransitionConfig {
+  return { delay, duration, css: (k) => `opacity:${k}` };
+}
+
 // Popups that open under something (search dropdown, titlebar cards) drop
 // down a bit, grow from the top and fade in.
 

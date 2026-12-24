@@ -2210,19 +2210,42 @@ impl ServerClient {
         Ok(Self::check(rb.send().await?).await?.json().await?)
     }
 
+    /// Sign-in calls ask again when the server is busy or the connection
+    /// drops, with short waits because someone is looking at a spinner.
+    /// `replay`: also when the request may have arrived (nothing is used up).
+    async fn sign_in_json<T: serde::de::DeserializeOwned>(request: reqwest::RequestBuilder, replay: bool) -> Result<T> {
+        const LONGEST_WAIT: Duration = Duration::from_secs(8);
+        let request = request.timeout(Duration::from_secs(20));
+        let mut attempt = 0;
+        loop {
+            let again = request.try_clone().context("sign-in request cannot be sent again")?;
+            let error = match Self::json_of(again).await {
+                Ok(value) => return Ok(value),
+                Err(error) => error,
+            };
+            let arrived = error.downcast_ref::<reqwest::Error>().is_some_and(|e| !e.is_connect());
+            match retry_delay(&error, attempt).filter(|wait| *wait <= LONGEST_WAIT && (replay || !arrived)) {
+                Some(wait) => tokio::time::sleep(wait).await,
+                None => return Err(error),
+            }
+            attempt += 1;
+        }
+    }
+
     pub async fn login_start(&self, device_name: &str, platform: &str, pake: Option<String>) -> Result<LoginStartResponse> {
         let body = LoginStartRequest { device_name: device_name.into(), platform: platform.into(), pake };
-        Self::json_of(self.post("/v1/account/login/start").json(&body)).await
+        Self::sign_in_json(self.post("/v1/account/login/start").json(&body), true).await
     }
 
     pub async fn login_poll(&self, login_id: &str, poll_secret: &str) -> Result<LoginPollResponse> {
         let body = LoginPollRequest { login_id: login_id.into(), poll_secret: poll_secret.into() };
-        Self::json_of(self.post("/v1/account/login/poll").json(&body)).await
+        // The caller polls again; the server repeats an answer that got lost.
+        Self::json_of(self.post("/v1/account/login/poll").timeout(Duration::from_secs(15)).json(&body)).await
     }
 
     pub async fn password_salt(&self, handle: &str) -> Result<PasswordSalt> {
         let h: String = handle.trim().trim_start_matches('@').chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-        Self::json_of(self.get(&format!("/v1/account/password/salt/{h}"))).await
+        Self::sign_in_json(self.get(&format!("/v1/account/password/salt/{h}")), true).await
     }
 
     pub async fn password_register(&self, body: &PasswordRegisterRequest) -> Result<SignupResponse> {
@@ -2230,7 +2253,7 @@ impl ServerClient {
     }
 
     pub async fn password_login(&self, body: &PasswordLoginRequest) -> Result<glyph_protocol::Session> {
-        Self::json_of(self.post("/v1/account/password/login").json(body)).await
+        Self::sign_in_json(self.post("/v1/account/password/login").json(body), false).await
     }
 
     /// `POST /v1/share` (signed in): stores a playlist code under the
@@ -2512,13 +2535,21 @@ impl ServerClient {
         Self::json_of(self.authed(m, &format!("/v1/profiles/{}/follow", clean_handle(handle)), token)).await
     }
 
-    pub async fn profile(&self, token: &str, handle: &str) -> Result<PublicProfile> {
-        Self::json_of(self.authed(reqwest::Method::GET, &format!("/v1/profiles/{}", clean_handle(handle)), token)).await
+    fn profile_get(&self, path: &str, token: Option<&str>) -> reqwest::RequestBuilder {
+        let req = self.get(path);
+        match token {
+            Some(token) => req.bearer_auth(token),
+            None => req,
+        }
     }
 
-    pub async fn profile_playlist(&self, token: &str, handle: &str, id: &str) -> Result<ProfilePlaylistSongs> {
+    pub async fn profile(&self, token: Option<&str>, handle: &str) -> Result<PublicProfile> {
+        Self::json_of(self.profile_get(&format!("/v1/profiles/{}", clean_handle(handle)), token)).await
+    }
+
+    pub async fn profile_playlist(&self, token: Option<&str>, handle: &str, id: &str) -> Result<ProfilePlaylistSongs> {
         let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-        let mut list: ProfilePlaylistSongs = Self::json_of(self.authed(reqwest::Method::GET, &format!("/v1/profiles/{}/playlists/{id}", clean_handle(handle)), token)).await?;
+        let mut list: ProfilePlaylistSongs = Self::json_of(self.profile_get(&format!("/v1/profiles/{}/playlists/{id}", clean_handle(handle)), token)).await?;
         // Another account's playlist: its tracks are claims.
         list.tracks.iter_mut().for_each(Track::sanitize);
         Ok(list)
@@ -2536,9 +2567,9 @@ impl ServerClient {
         Ok(Some(resp.bytes().await?.to_vec()))
     }
 
-    pub async fn profile_image_bytes(&self, token: &str, handle: &str, sha256: &str) -> Result<Vec<u8>> {
+    pub async fn profile_image_bytes(&self, token: Option<&str>, handle: &str, sha256: &str) -> Result<Vec<u8>> {
         anyhow::ensure!(crate::sync::valid_image_digest(sha256), "invalid image digest");
-        let resp = Self::check(self.authed(reqwest::Method::GET, &format!("/v1/profiles/{}/images/{sha256}", clean_handle(handle)), token).send().await?).await?;
+        let resp = Self::check(self.profile_get(&format!("/v1/profiles/{}/images/{sha256}", clean_handle(handle)), token).send().await?).await?;
         let mut stream = resp.bytes_stream();
         let mut bytes = Vec::new();
         while let Some(chunk) = stream.next().await {
@@ -2623,9 +2654,9 @@ impl ServerClient {
     }
 
     /// `GET /v1/playlists/search?q=`: playlists on public profiles.
-    pub async fn playlist_search(&self, token: &str, q: &str) -> Result<PublicSearch> {
+    pub async fn playlist_search(&self, token: Option<&str>, q: &str) -> Result<PublicSearch> {
         let q: String = q.trim().chars().take(100).collect();
-        Self::json_of(self.authed(reqwest::Method::GET, "/v1/playlists/search", token).query(&[("q", q)])).await
+        Self::json_of(self.profile_get("/v1/playlists/search", token).query(&[("q", q)])).await
     }
 
     /// The server's cached copy of a cover image (allow-listed hosts only).

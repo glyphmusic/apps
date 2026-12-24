@@ -87,12 +87,23 @@ function schedule() {
   });
 }
 
+// Reading the window size lays the page out, and Home asks once per shelf
+// while it is being built.
+let view: { w: number; h: number } | undefined;
+function viewSize() {
+  if (!view) {
+    view = { w: window.innerWidth || 1280, h: window.innerHeight || 800 };
+    window.addEventListener("resize", () => { view = undefined; }, { once: true });
+  }
+  return view;
+}
+
 /** One row of cards. `total` 0: the row does not ask for a count. */
 export function useShelf(total: () => number): Shelf {
   const page = getContext<Page | undefined>(PAGE);
-  const first = Math.ceil((window.innerWidth || 1280) / CARD) + 1;
+  const first = Math.ceil(viewSize().w / CARD) + 1;
   // One card keeps the row as high as it will be, so nothing below it moves.
-  const below = !!page?.mounting && page.shelves++ * SHELF >= (window.innerHeight || 800);
+  const below = !!page?.mounting && page.shelves++ * SHELF >= viewSize().h;
   const shelf = new Shelf(first, below ? 1 : first, total);
   $effect(() => {
     if (total() <= shelf.count) return;

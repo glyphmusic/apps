@@ -731,17 +731,30 @@ fn list_of(core: &Core, id: &str) -> Option<(String, Vec<Track>)> {
 
 /// Searches and returns the songs, best first.
 pub(crate) async fn search(core: &Core, query: &str, limit: usize) -> Vec<Track> {
+    search_settled(core, query, limit, None).await
+}
+
+/// [`search`] that stops waiting for slow sources `settle` after the first
+/// songs came (a car's screen: a short wait counts more than the last source).
+pub(crate) async fn search_settled(core: &Core, query: &str, limit: usize, settle: Option<Duration>) -> Vec<Track> {
     let Some(b) = core.backend() else { return Vec::new() };
     let mut found: Vec<Track> = Vec::new();
+    let mut places = glyph_core::taste::Places::default();
     let mut stream = b.search(query);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         match tokio::time::timeout(left, stream.next()).await {
-            Ok(Some(SearchEvent::Results { tracks, .. })) => {
+            Ok(Some(SearchEvent::Results { provider, tracks })) => {
+                if let Some(settle) = settle.filter(|_| found.is_empty() && !tracks.is_empty()) {
+                    deadline = deadline.min(Instant::now() + settle);
+                }
+                places.note(provider, &tracks);
                 for t in tracks {
-                    if !found.iter().any(|x| x.source == t.source && x.id == t.id) {
-                        found.push(t);
+                    // Sent again with more data (popularity, another source).
+                    match found.iter_mut().find(|x| x.source == t.source && x.id == t.id) {
+                        Some(known) => *known = t,
+                        None => found.push(t),
                     }
                 }
             }
@@ -755,11 +768,17 @@ pub(crate) async fn search(core: &Core, query: &str, limit: usize) -> Vec<Track>
     let taste = glyph_core::taste::Taste::from_library(&st.library);
     let hidden = &st.library.hidden_artists;
     found.retain(|t| !(hide && t.maybe_explicit()) && !hidden.iter().any(|h| glyph_core::dedupe::by_artist(h, &t.artist)));
-    found.sort_by(|a, b| {
-        glyph_core::taste::score(b, &plain, &taste).partial_cmp(&glyph_core::taste::score(a, &plain, &taste)).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    found.truncate(limit.max(1));
-    found
+    // Ranked like the search page, copies last: a caller may look for the
+    // one from a certain album.
+    let ranking = glyph_core::taste::SearchQuery::new(&plain);
+    found.retain(|t| ranking.relevant(t));
+    let mut ranked: Vec<(f32, Track)> = found.into_iter().map(|t| (ranking.score(&t, &taste, places.of(&t)), t)).collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let (scores, tracks): (Vec<f32>, Vec<Track>) = ranked.into_iter().unzip();
+    let mut order = ranking.arrange(&tracks, &scores).order;
+    let listed: std::collections::HashSet<usize> = order.iter().copied().collect();
+    order.extend((0..tracks.len()).filter(|i| !listed.contains(i)));
+    order.into_iter().take(limit.max(1)).map(|i| tracks[i].clone()).collect()
 }
 
 /// The song of a call: its `ref`, else the best hit for `query`.

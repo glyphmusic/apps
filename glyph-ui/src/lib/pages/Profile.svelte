@@ -66,7 +66,6 @@
   let page = $state<ProfileX | null>(null);
   let pending = $state(false);
   let error = $state<string | null>(null);
-  let signedOut = $state(false);
   let bannerOk = $state(false);
   let banEl = $state<HTMLImageElement | null>(null);
   let lastBanner: string | null | undefined;
@@ -81,7 +80,6 @@
     const key = JSON.stringify([h, viewer, crop.version]);
     page = null;
     error = null;
-    signedOut = false;
     if (!h) return;
     let alive = true;
     if (inFlight?.key !== key) {
@@ -98,7 +96,6 @@
       (e) => {
         if (!alive) return;
         page = null;
-        signedOut = String((e as Error)?.message ?? e).includes("signed_out");
         error = profileError(e);
       },
     ).finally(() => { if (inFlight === request) inFlight = undefined; });
@@ -411,7 +408,7 @@
   });
   const own = $derived(!!p?.is_me);
   const priv = $derived(!!p?.private);
-  const canToggleFollow = $derived(!!p && !own && (!priv || p.follows || !!p.requested));
+  const canToggleFollow = $derived(!!viewer && !!p && !own && (!priv || p.follows || !!p.requested));
   /** Following, or asked and waiting: the button undoes it. */
   const followOn = $derived(!!p && (p.follows || !!p.requested));
   const followLabel = $derived(p?.follows ? "artist.following" : p?.requested ? "profile.request.sent" : "artist.follow");
@@ -479,7 +476,7 @@
   }
 
   async function follow() {
-    if (!p || pending) return;
+    if (!p || !canToggleFollow || pending) return;
     const prof = p;
     pending = true;
     try {
@@ -498,7 +495,7 @@
   }
 
   function block() {
-    if (!p || own || pending) return;
+    if (!viewer || !p || own || pending) return;
     const target = p.handle;
     confirmBlock(target, (value) => { pending = value; }, () => {
       if (p?.handle !== target) return;
@@ -530,9 +527,8 @@
     app.openActions(e, title, [
       ...(canToggleFollow ? [{ icon: "user-round", label: t(p.follows ? "artist.unfollow" : p.requested ? "profile.request.cancel" : "artist.follow"), run: follow }] : []),
       ...profileLinks(p.handle),
-      own
-        ? { icon: "image-plus", label: t("profile.banner.pick"), run: () => pickProfileImage(true) }
-        : { icon: "ban", label: t("profile.block"), danger: true, run: block },
+      ...(own ? [{ icon: "image-plus", label: t("profile.banner.pick"), run: () => pickProfileImage(true) }] : []),
+      ...(viewer && !own ? [{ icon: "ban", label: t("profile.block"), danger: true, run: block }] : []),
     ]);
   }
 
@@ -590,7 +586,7 @@
   {/each}
 {/snippet}
 
-<SkeletonSwap loading={!p && !signedOut && !error}>
+<SkeletonSwap loading={!p && !error}>
   {#snippet skeleton()}
     <div class="wrap" class:mob={compact}>
       <div class="load">
@@ -601,9 +597,7 @@
   {/snippet}
   {#if !p}
     <div class="wrap" class:mob={compact}>
-      {#if signedOut}
-        <EmptyState icon="music-2" title={t("profile.signed_out")} sub={t("profile.signed_out.sub")} />
-      {:else if error}
+      {#if error}
         <EmptyState icon="refresh-cw" title={error} sub={handle ? `@${handle}` : ""} />
       {/if}
     </div>
@@ -739,7 +733,7 @@
     {#if priv && !own}
       <EmptyState icon="music-2" title={t("profile.private")} sub={t("profile.private.sub")} />
     {:else}
-      {#if !own && p.can_match && app.config.taste?.enabled !== false}
+      {#if viewer && !own && p.can_match && app.config.taste?.enabled !== false}
         <TasteMatch profile={p} />
       {/if}
       {#each sections as sec (sec)}

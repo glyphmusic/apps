@@ -12,7 +12,7 @@ function results(query: string, tracks: Track[] = [], more = false): SearchResul
 }
 function setup() {
   const host: ConstructorParameters<typeof SearchController>[0] = {
-    view: "search", library: {} as Library, search: results(""), searchQuery: "",
+    view: "search", library: {} as Library, search: results(""), searchQuery: "", searchFilter: "all", searchAll: null,
     navigate: vi.fn(), openSettings: vi.fn(), importText: vi.fn(),
     pendingEqCode: null, pendingSettingsCode: null,
   };

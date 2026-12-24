@@ -6,7 +6,8 @@
   // records their wrong-song vote without switching everyone else globally until
   // consensus + server verification confirm it. The pick is kept with the
   // account (every device plays it); a downloaded song is downloaded again.
-  import { fade, scale, slide } from "svelte/transition";
+  import { scale, slide } from "svelte/transition";
+  import { glassFade, scrim } from "../glass/transitions";
   import { cubicOut } from "svelte/easing";
   import Cover from "../components/Cover.svelte";
   import Badges from "../components/Badges.svelte";
@@ -406,7 +407,7 @@
 {#if compact}
   <div
     class="bs-dim"
-    transition:fade|global={{ duration: 180 }}
+    transition:scrim|global={{ duration: 180 }}
     onpointerdown={close}
     role="presentation"
   >
@@ -443,7 +444,7 @@
     </div>
   </div>
 {:else}
-  <div class="layer" transition:fade|global={{ duration: 160 }}>
+  <div class="layer" transition:glassFade|global={{ duration: 160 }}>
     <div class="tdim"></div>
     <div
       class="bd"
@@ -467,8 +468,8 @@
 
 <style>
   .layer { position: fixed; inset: 0; z-index: 90; }
-  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .52); pointer-events: none; }
-  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding: 16px; padding-bottom: calc(16px + var(--titlebar-h)); background: rgba(0, 0, 0, .52); display: flex; align-items: center; justify-content: center; }
+  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgb(0 0 0 / calc(.52 * var(--rg-enter, 1))); pointer-events: none; }
+  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding: 16px; padding-bottom: calc(16px + var(--titlebar-h)); background: rgb(0 0 0 / calc(.52 * var(--rg-enter, 1))); display: flex; align-items: center; justify-content: center; }
   .panel { width: 560px; max-width: calc(100vw - 32px); max-height: min(680px, calc(100vh - var(--titlebar-h) - 48px)); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 12px; font-family: var(--font); }
 
   .bs-dim { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, .55); }

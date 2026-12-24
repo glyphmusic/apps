@@ -1,5 +1,6 @@
 pub mod account;
 pub mod backgrounds;
+pub mod car;
 pub mod commands;
 pub mod controller;
 pub mod deck;

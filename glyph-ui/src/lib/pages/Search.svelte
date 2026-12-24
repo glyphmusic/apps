@@ -11,6 +11,10 @@
   // to search, skeleton rows while loading, nothing found. Footer: spinner
   // line while more sources answer and a retry for failing sources. Near the
   // end of the page the next page is requested (app.searchMore).
+  // A new search first shows only the best matches, without filters: enough
+  // songs to fill the screen, one artist, mix and playlist. "Show all"
+  // (app.searchAll) opens the full list with the filter chips. After the
+  // first songs: a row of albums.
   import { fade, slide } from "svelte/transition";
   import SectionTitle from "../components/SectionTitle.svelte";
   import Spin from "../settings/Spin.svelte";
@@ -28,6 +32,8 @@
   import ArtistName from "./search/ArtistName.svelte";
   import Skeletons from "./search/Skeletons.svelte";
   import MixRow from "./search/MixRow.svelte";
+  import HScroll from "./home/HScroll.svelte";
+  import ReleaseCard from "./home/ReleaseCard.svelte";
   import PluginSlot from "../components/PluginSlot.svelte";
   import PhoneSearch from "../compact/PhoneSearch.svelte";
   import { matchPluginItems, partMenu, pluginSearchItems } from "../settings/plugin-parts.svelte";
@@ -47,6 +53,8 @@
   const s = $derived(app.search);
   const filter = $derived(app.searchFilter);
   const query = $derived(s.query);
+  /** Only the best matches; picking a filter always means the full list. */
+  const best = $derived(!!query.trim() && app.searchAll == null && filter === "all");
   const offline = $derived(app.backendState.kind === "offline");
   // Keep exact lookups for older servers and profiles visible only to their owner.
   const handleQ = $derived.by(() => {
@@ -56,18 +64,17 @@
   const atQ = $derived(query.trim().startsWith("@"));
   let prof = $state<Profile | null>(null);
   let profBusy = $state(false);
-  let profSignedOut = $state(false);
   $effect(() => {
     void app.pageRefresh;
     const h = handleQ;
-    prof = null; profSignedOut = false;
-    if (!h) { profBusy = false; return; }
+    prof = null;
+    if (!h || !app.account || offline) { profBusy = false; return; }
     profBusy = true;
     let alive = true;
     const timer = setTimeout(() => {
       backend().call<Profile | null>("profile", { handle: h }).then(
         (p) => { if (alive) { prof = p ?? null; profBusy = false; } },
-        (e) => { if (alive) { prof = null; profBusy = false; profSignedOut = String((e as Error)?.message ?? e).includes("signed_out"); } },
+        () => { if (alive) { prof = null; profBusy = false; } },
       );
     }, 120);
     return () => { alive = false; clearTimeout(timer); };
@@ -75,12 +82,14 @@
   let people = $state<PublicSearch["profiles"]>([]);
   const profRows = $derived.by(() => {
     if (filter !== "all" && filter !== "people") return [];
+    // Below the songs in the short view: wait for them.
+    if (best && !atQ && s.loading && !s.tracks.length) return [];
     const rows = (people ?? []).filter((p) => p.handle !== prof?.handle).slice(0, filter === "all" && !atQ ? 3 : 10)
       .map((p) => ({ handle: p.handle, name: p.handle, avatar: imageOf(p.handle, p.avatar) }));
     if (prof) rows.unshift({ handle: prof.handle, name: prof.name, avatar: prof.avatar ?? null });
-    return rows.slice(0, filter === "all" && !atQ ? 3 : 10);
+    return rows.slice(0, best && !atQ ? 1 : filter === "all" && !atQ ? 3 : 10);
   });
-  // Playlists people show on their public profile whose name fits the query.
+  // Guests get public handles and avatars. Signed-in viewers also get playlist hits.
   let hits = $state<PlaylistHit[]>([]);
   let hitsBusy = $state(false);
   $effect(() => {
@@ -88,7 +97,7 @@
     const q = query.trim();
     hits = [];
     people = [];
-    if (!q || q.length > 100 || !app.account || offline) { hitsBusy = false; return; }
+    if (!q || q.length > 100 || (!app.account && !handleQ) || offline) { hitsBusy = false; return; }
     hitsBusy = true;
     let alive = true;
     const timer = setTimeout(() => {
@@ -165,29 +174,79 @@
       return name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3;
     };
     rows.sort((a, b) => rank(a) - rank(b) || (hitSaves(b) ?? 0) - (hitSaves(a) ?? 0));
-    return filter === "all" ? rows.slice(0, 3) : rows;
+    // A best match is an own playlist or one people saved, not any with that name.
+    // Without songs they are all there is to show, but only once that is sure.
+    if (best && !s.tracks.length) return s.loading ? [] : rows.slice(0, 3);
+    return best ? rows.filter((p) => rank(p) < 2 && ("tracks" in p || (hitSaves(p) ?? 0) > 0)).slice(0, 1) : filter === "all" ? rows.slice(0, 3) : rows;
   });
+  const hitKey = (h: ListHit) => ("tracks" in h ? "local" : "platform" in h ? h.platform : h.owner.id) + ":" + h.id;
   function openHit(h: ListHit) {
     if ("tracks" in h) app.openListView({ kind: "playlist", id: h.id });
     else if ("platform" in h) app.openDeezerPlaylist(h);
     else openPublicPlaylist(h);
   }
   // Mixes made for the user that fit the query ("Today's Mix", "hip hop"), All only, max 3.
-  const mixRows = $derived(filter === "all" ? (s.mixes ?? []).slice(0, 3) : []);
+  const mixRows = $derived(filter === "all" ? (s.mixes ?? []).slice(0, best ? 1 : 3) : []);
   const any = $derived(filter === "people" ? profRows.length > 0 : filter === "playlists" ? hitRows.length > 0 : s.tracks.length > 0 || s.albums.length > 0 || s.artists.length > 0 || s.lyric_hits.length > 0 || mixRows.length > 0 || profRows.length > 0 || hitRows.length > 0);
-  const failing = $derived(filter !== "people" && !offline && (s.errors.length > 0 || !!s.error));
+  // The best matches do not depend on one silent source; the full list says what may be missing.
+  const failing = $derived(filter !== "people" && !offline && (!!s.error || (s.errors.length > 0 && !(best && s.tracks.length))));
   // "Plugins" only while running plugins add pages or commands (plugin-parts.svelte.ts).
   const hasPlugins = $derived(pluginSearchItems().length > 0);
-  const FILTERS = $derived<[SearchFilter, string][]>([["all", "search.filter.all"], ["tracks", "search.filter.tracks"], ["albums", "search.filter.albums"], ["artists", "search.filter.artists"], ...(app.account ? [["people", "discover.people"] as [SearchFilter, string]] : []), ...(app.account || app.library.playlists.length || deezerEnabled ? [["playlists", "library.filter.playlists"] as [SearchFilter, string]] : []), ...(hasPlugins ? [["plugins", "search.filter.plugins"] as [SearchFilter, string]] : [])]);
-  $effect(() => { if (!app.account && filter === "people") app.searchFilter = "all"; });
+  const FILTERS = $derived<[SearchFilter, string][]>([["all", "search.filter.all"], ["tracks", "search.filter.tracks"], ["albums", "search.filter.albums"], ["artists", "search.filter.artists"], ["people", "discover.people"], ...(app.account || app.library.playlists.length || deezerEnabled ? [["playlists", "library.filter.playlists"] as [SearchFilter, string]] : []), ...(hasPlugins ? [["plugins", "search.filter.plugins"] as [SearchFilter, string]] : [])]);
   const pluginRows = $derived(filter === "plugins" ? matchPluginItems(query, 100, true) : []);
   // The last plugin with pages or commands went away: back to All.
   $effect(() => { if (filter === "plugins" && !hasPlugins && pl.loaded) app.searchFilter = "all"; });
 
   // Matching artists on top (search_artists), unless top song(s) outrank them.
-  const artistRows = $derived(filter === "all" ? uniqBy(s.artists, (a) => a.name).slice(0, 3) : []);
+  // When a song leads, its artist comes before one that is only named like it.
+  const artists = $derived.by(() => {
+    const all = uniqBy(s.artists, (a) => a.name);
+    const lead = s.lead_tracks && s.tracks[0] ? primaryArtist(s.tracks[0].artist).trim().toLowerCase() : null;
+    return lead ? [...all.filter((a) => a.name.toLowerCase() === lead), ...all.filter((a) => a.name.toLowerCase() !== lead)] : all;
+  });
+  const artistRows = $derived(filter === "all" ? artists.slice(0, best ? 1 : 3) : []);
+  const mainArtist = $derived(artists[0]?.name ?? "");
+  const normAmp = (v: string) => v.replace(/&/g, " and ").toLowerCase().replace(/[-–]/g, " ").replace(/\s+/g, " ").trim();
+  /** The search names the main artist ("imagine dragons believer"). */
+  const artistTyped = $derived(!!mainArtist && normAmp(query).includes(normAmp(mainArtist)));
+  /** Albums of the first songs: the main artist's first, singles last. */
+  const albumCards = $derived.by<Release[]>(() => {
+    if (filter !== "all") return [];
+    const name = (v: string) => normAmp(v.split(/[(\[]/)[0]) || normAmp(v);
+    const lead = mainArtist.toLowerCase();
+    const found = new Map<string, { release: Release; rank: number }>();
+    for (const tr of s.tracks.slice(0, 30)) {
+      if (!tr.album || /karaoke|tribute|made famous|workout/i.test(tr.album)) continue;
+      const artist = primaryArtist(tr.artist).trim();
+      const key = `${name(tr.album)}|${artist.toLowerCase()}`;
+      if (found.has(key)) continue;
+      const rank = (artist.toLowerCase() === lead ? 0 : 2) + (name(tr.album) === name(tr.title) ? 1 : 0);
+      found.set(key, { rank, release: { id: key, title: tr.album, artist, kind: "album", cover_url: tr.cover_url } });
+    }
+    // Singles of other artists only fill a short row, and none of their
+    // albums is meant when the search names the artist.
+    const sorted = [...found.values()].sort((a, b) => a.rank - b.rank);
+    const own = sorted.filter((x) => x.rank < 2);
+    const kept = artistTyped && own.length > 1 ? own : sorted.filter((x, i) => x.rank < 3 || i < 4);
+    return kept.slice(0, 12).map((x) => x.release);
+  });
+  let screen = $state(0);
+  /** Songs listed: all, or the best matches and as many as fill the screen (58 px rows, an album row is about four). */
+  const songCount = $derived(best ? Math.min(Math.max(s.top ?? 6, 10, Math.ceil(screen / 58) - (albumCards.length ? 8 : 4)), s.tracks.length) : s.tracks.length);
+  const lyricHits = $derived(best ? s.lyric_hits.slice(0, 2) : s.lyric_hits);
+  function pickFilter(f: SearchFilter) {
+    app.searchFilter = f;
+    app.searchAll = f === "all" && !query.trim() ? null : query.trim().toLowerCase();
+  }
+  function showAll() {
+    pickFilter("all");
+    scroller?.scrollTo({ top: 0 });
+  }
   const leadCount = $derived(filter === "all" && artistRows.length > 0 ? Math.min(s.lead_tracks ?? 0, s.tracks.length, 3) : 0);
   const leadIndices = $derived(Array.from({ length: leadCount }, (_, i) => i));
+  /** Songs above the albums (with the ones above the artist). */
+  const firstCount = $derived(albumCards.length ? Math.max(leadCount, Math.min(s.top ?? 5, 5, songCount)) : leadCount);
+  const firstIndices = $derived(Array.from({ length: firstCount - leadCount }, (_, i) => i + leadCount));
   /** Query completions from history, suggestions, artists, and tracks. */
   const cleanCompletion = (t: string) =>
     t.replace(/[\(\[]\s*(?:official|lyrics?|audio|video|visualizer|explicit|hd|4k|hq|mv)[^\)\]]*[\)\]]/gi, "")
@@ -196,19 +255,18 @@
       .replace(/\s+/g, " ")
       .trim();
 
-  const normAmp = (v: string) => v.replace(/&/g, " and ").toLowerCase().replace(/[-–]/g, " ").replace(/\s+/g, " ").trim();
-
   const completions = $derived.by(() => {
     const rawQ = query.trim();
     const q = normAmp(rawQ);
     if (q.length < 2) return [];
     const out: string[] = [];
     const seen = new Set<string>();
-    const max = app.compact ? 5 : 8;
-    const add = (cand: string) => {
+    // A few are enough: more push the results off the page.
+    const max = app.compact ? 4 : 3;
+    const add = (cand: string, related = false) => {
       const clean = cand.replace(/\s+/g, " ").trim();
       const norm = normAmp(clean);
-      if (!norm || norm === q || norm.length <= q.length || !norm.includes(q) || [...clean].length > 48) return;
+      if (!norm || norm === q || [...clean].length > 48 || (!related && (norm.length <= q.length || !norm.includes(q)))) return;
       if (seen.has(norm)) return;
       seen.add(norm);
       out.push(clean);
@@ -217,27 +275,33 @@
       if (h.kind === "query") add(h.text);
       if (out.length >= max) return out;
     }
-    for (const sg of s.suggestions) {
-      add(cleanCompletion(sg));
-      if (out.length >= max) return out;
-    }
-    for (const tr of s.tracks) {
+    // From the best songs first: far down the list are uploads nobody means.
+    for (const tr of s.tracks.slice(0, s.top ?? 6)) {
       const base = tr.title.split(/[(\[]/)[0].trim();
       const tidy = cleanCompletion(tr.title);
       const artist = primaryArtist(tr.artist).trim();
-      const artistMatch = artist && !q.includes(artist.toLowerCase()) && base.toLowerCase().includes(q) ? `${base} ${artist}` : "";
+      const artistMatch = artist && !artistTyped && !q.includes(artist.toLowerCase()) && base.toLowerCase().includes(q) ? `${base} ${artist}` : "";
       for (const cand of [tidy, base, artist, artistMatch]) {
         if (cand) add(cand);
         if (out.length >= max) return out;
       }
     }
-    for (const a of s.artists) {
+    for (const a of artists.slice(0, 3)) {
       add(a.name);
       if (out.length >= max) return out;
     }
-    for (const al of s.albums) {
-      add(cleanCompletion(al.title));
-      if (out.length >= max) return out;
+    // An artist, or a song typed in full: more by the same artist.
+    if (!artistTyped) return out;
+    add(mainArtist, true);
+    for (const tr of s.tracks.slice(0, 12)) {
+      if (out.length >= max) break;
+      const base = tr.title.split(/[(\[]| - /)[0].trim();
+      if (primaryArtist(tr.artist).toLowerCase() === mainArtist.toLowerCase() && !q.includes(normAmp(base))) add(`${mainArtist} ${base}`, true);
+    }
+    for (const r of albumCards) {
+      if (out.length >= max) break;
+      const base = r.title.split(/[(\[]/)[0].trim();
+      if (r.artist.toLowerCase() === mainArtist.toLowerCase() && !q.includes(normAmp(base))) add(normAmp(base).startsWith(normAmp(mainArtist)) ? base : `${mainArtist} ${base}`, true);
     }
     return out;
   });
@@ -269,7 +333,7 @@
   let scroller: HTMLElement | null = null;
   let trackListEl: HTMLDivElement | undefined = $state();
   function near() {
-    if (!scroller || !s.tracks.length || (filter !== "all" && filter !== "tracks")) return;
+    if (best || !scroller || !s.tracks.length || (filter !== "all" && filter !== "tracks")) return;
     if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 900) app.searchMore();
   }
   $effect(() => {
@@ -277,12 +341,12 @@
     scroller?.addEventListener("scroll", near, { passive: true });
     return () => scroller?.removeEventListener("scroll", near);
   });
-  $effect(() => { void s.tracks.length; void s.loading; void filter; queueMicrotask(near); });
+  $effect(() => { void s.tracks.length; void s.loading; void filter; void best; queueMicrotask(near); });
 
   $effect(() => {
     if (filter !== "all" && filter !== "tracks") return;
     return registerListNav({
-      count: () => s.tracks.length,
+      count: () => songCount,
       play: (i) => {
         const tr = s.tracks[i];
         if (!tr) return;
@@ -290,7 +354,10 @@
         app.noteSearchPick(tr, s.query);
         app.play(s.tracks, i);
       },
-      scrollTo: (i) => scrollVirtualRowIntoView(trackListEl, i, 58, 48, 32),
+      scrollTo: (i) => {
+        if (i >= firstCount) scrollVirtualRowIntoView(trackListEl, i - firstCount, 58, 48, 32);
+        else document.querySelector(`[data-part="search-results"] [data-nav-row="${i}"]`)?.scrollIntoView({ block: "nearest" });
+      },
     });
   });
 
@@ -319,16 +386,26 @@
   </div>
 {/snippet}
 
+{#snippet profRow(pr: (typeof profRows)[number], size: number)}
+  <div class="arow" onclick={() => openSearchProfile(pr.handle)} onkeydown={(e) => e.key === "Enter" && openSearchProfile(pr.handle)} role="button" tabindex="-1">
+    <Avatar src={pr.avatar} {size} flat />
+    <span class="an pn"><span class="trunc">{pr.name || pr.handle}</span><span class="ph-h trunc">@{pr.handle}</span></span>
+    <Chip kind="kind">{t("search.kind.profile")}</Chip>
+  </div>
+{/snippet}
+
+<svelte:window bind:innerHeight={screen} />
+
 <div class="search" data-part="search" data-filter={filter}>
   <!-- Phones (app.compact): the title sits in the compact header, filters only
        with a query, no completion chips, and an empty query shows nothing here
        (the phone draws its own recent searches). -->
   {#if !app.compact}<SectionTitle heading title={query.trim() ? curly(query) : t("nav.search")} />{/if}
 
-  {#if !app.compact || query.trim()}
+  {#if !best && (!app.compact || query.trim())}
     <div data-part="search-filters" class="chips" transition:slide={{ duration: 160 }}>
       {#each FILTERS as [f, key]}
-        <Chip on={filter === f} onclick={() => (app.searchFilter = f)}>{t(key)}</Chip>
+        <Chip on={filter === f} onclick={() => pickFilter(f)}>{t(key)}</Chip>
       {/each}
     </div>
   {/if}
@@ -447,7 +524,7 @@
                 </div>
               {:else}
                 <EmptyState icon="search" title={t("search.none.title")}>
-                  <Button onclick={() => (app.searchFilter = "all")}>{t("search.filter.all")}</Button>
+                  <Button onclick={() => pickFilter("all")}>{t("search.filter.all")}</Button>
                 </EmptyState>
               {/if}
             </div>
@@ -462,7 +539,7 @@
       {#snippet skeleton()}
         <div class="skel">
           {#if filter === "all"}
-            <Skeletons kind="artists" n={2} prefix="search" />
+            <Skeletons kind="artists" n={best ? 1 : 2} prefix="search" />
             <Skeletons kind="rows" n={7} prefix="search" />
           {:else if filter === "artists"}
             <Skeletons kind="artists" n={6} prefix="search" />
@@ -473,19 +550,11 @@
       {/snippet}
       {#if !any && filter !== "people" && filter !== "playlists" && s.errors.length}
         <EmptyState icon="refresh-cw" title={t("search.unavailable")} sub={t("search.retry_sources")} />
-      {:else if !any && atQ && profSignedOut}
-        <EmptyState icon="user-round" title={t("profile.signed_out")} sub={t("profile.signed_out.sub")} />
       {:else if !any}
         <EmptyState title={t("search.none.title")} sub={atQ ? t("profile.not_found") : curly(query)} />
       {:else if filter === "all" || filter === "tracks"}
         <div data-part="search-results" class="list">
-          {#each profRows as pr (pr.handle)}
-            <div class="arow" onclick={() => openSearchProfile(pr.handle)} onkeydown={(e) => e.key === "Enter" && openSearchProfile(pr.handle)} role="button" tabindex="-1">
-              <Avatar src={pr.avatar} size={48} flat />
-              <span class="an pn"><span class="trunc">{pr.name || pr.handle}</span><span class="ph-h trunc">@{pr.handle}</span></span>
-              <Chip kind="kind">{t("search.kind.profile")}</Chip>
-            </div>
-          {/each}
+          {#if !best || atQ}{#each profRows as pr (pr.handle)}{@render profRow(pr, 48)}{/each}{/if}
           {#each leadIndices as i (s.tracks[i].source + ":" + s.tracks[i].id)}
             <div class="r"><TrackRow tracks={s.tracks} index={i} kind="search" /></div>
           {/each}
@@ -501,27 +570,43 @@
           {#each mixRows as m (m.id)}
             <MixRow mix={m} />
           {/each}
-          {#each hitRows as h (("tracks" in h ? "local" : "platform" in h ? h.platform : h.owner.id) + ":" + h.id)}{@render hitRow(h)}{/each}
+          {#if !best}{#each hitRows as h (hitKey(h))}{@render hitRow(h)}{/each}{/if}
 
-          {#if s.lyric_hits.length}
-            {@const hits = s.lyric_hits.map((h) => h.track)}
+          {#if lyricHits.length}
+            {@const hits = lyricHits.map((h) => h.track)}
             <div data-part="search-lyrics" class="lyr">
               <div class="lh"><Icon name="mic-vocal" size={15} color="var(--dim)" /><span>{t("search.lyrics.title")}</span></div>
-              {#each s.lyric_hits as h, i (i)}
+              {#each lyricHits as h, i (i)}
                 <div class="r"><TrackRow tracks={hits} index={i} kind="search" lyric={h.line} chip={t("search.lyrics.in")} /></div>
               {/each}
             </div>
           {/if}
 
+          {#each firstIndices as i (s.tracks[i].source + ":" + s.tracks[i].id)}
+            <div class="r"><TrackRow tracks={s.tracks} index={i} kind="search" /></div>
+          {/each}
+          {#if albumCards.length}
+            <div data-part="search-albums" class="albums">
+              <SectionTitle title={t("search.filter.albums")} />
+              <HScroll total={albumCards.length}>
+                {#snippet children(n)}{#each albumCards.slice(0, n) as r (r.id)}<ReleaseCard release={r} kind={false} />{/each}{/snippet}
+              </HScroll>
+            </div>
+          {/if}
           <div bind:this={trackListEl}>
-            <VirtualRows count={Math.max(0, s.tracks.length - leadCount)} pitch={58}>
-              {#snippet row(i)}<TrackRow tracks={s.tracks} index={i + leadCount} kind="search" />{/snippet}
+            <VirtualRows count={Math.max(0, songCount - firstCount)} pitch={58}>
+              {#snippet row(i)}<TrackRow tracks={s.tracks} index={i + firstCount} kind="search" />{/snippet}
             </VirtualRows>
           </div>
+          {#if best}
+            {#each hitRows as h (hitKey(h))}{@render hitRow(h)}{/each}
+            {#if !atQ}{#each profRows as pr (pr.handle)}{@render profRow(pr, 48)}{/each}{/if}
+            <div data-part="search-show-all" class="all"><Button onclick={showAll}>{t("home.show_all")}</Button></div>
+          {/if}
         </div>
       {:else if filter === "playlists"}
         <div data-part="search-results" class="list">
-          {#each hitRows as h (("tracks" in h ? "local" : "platform" in h ? h.platform : h.owner.id) + ":" + h.id)}{@render hitRow(h)}{/each}
+          {#each hitRows as h (hitKey(h))}{@render hitRow(h)}{/each}
         </div>
       {:else if filter === "albums"}
         <div data-part="search-results" class="list">
@@ -538,13 +623,7 @@
         </div>
       {:else}
         <div data-part="search-results" class="list">
-          {#each profRows as pr (pr.handle)}
-            <div class="arow" onclick={() => openSearchProfile(pr.handle)} onkeydown={(e) => e.key === "Enter" && openSearchProfile(pr.handle)} role="button" tabindex="-1">
-              <Avatar src={pr.avatar} size={44} flat />
-              <span class="an pn"><span class="trunc">{pr.name || pr.handle}</span><span class="ph-h trunc">@{pr.handle}</span></span>
-              <Chip kind="kind">{t("search.kind.profile")}</Chip>
-            </div>
-          {/each}
+          {#each profRows as pr (pr.handle)}{@render profRow(pr, 44)}{/each}
           <VirtualRows count={filter === "people" ? 0 : s.artists.length} pitch={58}>
             {#snippet row(i)}
               {@const a = s.artists[i]}
@@ -562,7 +641,7 @@
   {/if}
 
   <div class="foot">
-    {#if s.loading && any && filter !== "people"}
+    {#if s.loading && any && !best && filter !== "people"}
       <div transition:fade={{ duration: 140 }}><Spin dots label={t("search.more")} /></div>
     {/if}
     {#if failing}
@@ -616,6 +695,8 @@
   .ph { flex: none; width: 44px; height: 44px; border-radius: 6px; background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
   .x { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; transition: background-color .12s; }
   .x:hover { background: rgba(255, 255, 255, .08); }
+  .all { display: flex; justify-content: center; padding-top: 12px; }
+  .albums { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px 0 10px 6px; }
   .foot { display: flex; flex-direction: column; gap: 4px; }
   .part { display: flex; flex-direction: column; gap: 8px; }
   .pt { font-size: var(--sm); color: var(--dim); }

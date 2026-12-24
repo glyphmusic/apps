@@ -1,5 +1,5 @@
-// Provider streams play in an audio element. The visible YouTube iframe
-// can fall back to authenticated server audio for account holders.
+// Provider streams play in an audio element. The YouTube iframe stays
+// outside the screen and can fall back to authenticated server audio for account holders.
 import type { PlaybackSource } from "./web-server";
 import type { PlaybackStats } from "./types";
 
@@ -513,7 +513,7 @@ export class WebEngine {
     const song = this.ytSong;
     if (!song || song.gen !== this.gen || this.mode !== "youtube") return;
     if (!this.hooks.signedIn?.()) {
-      // Autoplay may require a tap inside the iframe.
+      // Autoplay may need a tap: show "paused", the play button tries again.
       if (blocked && this.yt) {
         this.ytWantedPlaying = false;
         this.hooks.playing(false);
@@ -545,6 +545,8 @@ export class WebEngine {
       if (!on) return;
       const b = document.createElement("div");
       b.className = "glyph-embed";
+      b.inert = true;
+      b.setAttribute("aria-hidden", "true");
       const inner = document.createElement("div");
       b.appendChild(inner);
       document.body.appendChild(b);

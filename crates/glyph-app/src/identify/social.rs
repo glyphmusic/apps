@@ -20,6 +20,11 @@ fn allowed(url: &Url, domains: &[&str]) -> bool {
         })
 }
 
+/// The services [`fetch`] knows.
+pub fn supported(url: &Url) -> bool {
+    allowed(url, &["tiktok.com", "instagram.com"])
+}
+
 fn media_url(html: &str, tiktok: bool) -> Option<String> {
     if tiktok {
         let (_, script) = html.split_once("id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"")?;

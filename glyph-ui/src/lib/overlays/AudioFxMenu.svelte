@@ -3,9 +3,9 @@
   // style on desktop, swipe-to-dismiss bottom sheet on mobile/compact).
   import { liquid } from "../glass/glass.svelte";
   import { fade, fly, slide } from "svelte/transition";
+  import { glassDrop, scrim } from "../glass/transitions";
   import { dialogFocus } from "../dialog-focus";
   import { cubicOut } from "svelte/easing";
-  import { drop } from "../motion";
   import Icon from "../components/Icon.svelte";
   import SwapText from "../components/SwapText.svelte";
   import Switch from "../components/Switch.svelte";
@@ -423,7 +423,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div
       class="bs-dim"
-      transition:fade|global={{ duration: 180 }}
+      transition:scrim|global={{ duration: 180 }}
       onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
       onpointerdown={close}
       oncontextmenu={(e) => { e.preventDefault(); close(); }}
@@ -493,8 +493,8 @@
       style:left="{left}px"
       style:bottom="{bottom}px"
       style:width="{W}px"
-      in:drop|global={{ duration: fx.reduce ? 0 : 200, y: 8, from: 0.95 }}
-      out:drop|global={{ duration: fx.reduce ? 0 : 130 }}
+      in:glassDrop|global={{ duration: fx.reduce ? 0 : 200, y: 8, from: 0.95 }}
+      out:glassDrop|global={{ duration: fx.reduce ? 0 : 130 }}
     >
       <svg class="arrow" style:left="{arrowLeft}px" width="32" height="13" viewBox="0 0 32 13" aria-hidden="true">
         <path d="M0 -0.5 L0 0.5 C7 0.5 11 11.5 16 11.5 C21 11.5 25 0.5 32 0.5 L32 -0.5 Z" fill="#202024" />

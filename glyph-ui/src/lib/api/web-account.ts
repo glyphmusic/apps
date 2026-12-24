@@ -1988,15 +1988,16 @@ export class WebAccountManager {
       playlist_search: async (a) => {
         const q = String(a.q ?? "").trim().slice(0, 100);
         if (!q) return { profiles: [], playlists: [] };
-        return this.runAuthed((tok) => server.playlistSearch(tok, q));
+        return this.session
+          ? this.runAuthed((tok) => server.playlistSearch(tok, q))
+          : server.playlistSearch(undefined, q);
       },
 
       // ---- Profile ----
       profile: async (a) => {
         const handle = String(a.handle ?? "").trim().replace(/^@/, "");
         if (!handle) return null;
-        if (!this.session) throw new Error("signed_out");
-        const token = await this.validToken();
+        const token = this.session ? await this.validToken() : undefined;
         let pub: PublicProfile;
         try {
           pub = await server.publicProfile(handle, token);
@@ -2058,7 +2059,7 @@ export class WebAccountManager {
       profile_playlist: async (a) => {
         const handle = String(a.handle ?? "").trim().replace(/^@/, "");
         const id = String(a.id ?? "");
-        const token = this.session ? await this.validToken().catch(() => undefined) : undefined;
+        const token = this.session ? await this.validToken() : undefined;
         const full = await server.publicProfilePlaylist(handle, id, token);
         return { tracks: full.tracks ?? [], avatar: full.avatar ?? null, members: full.members ?? [], added_by: full.added_by ?? {} };
       },
@@ -2067,7 +2068,7 @@ export class WebAccountManager {
         const handle = String(a.handle ?? "").trim().replace(/^@/, "");
         const sha = String(a.sha ?? "").trim();
         if (!handle || !/^[0-9a-fA-F]{64}$/.test(sha)) return null;
-        return server.profileImageUrl(handle, sha, await this.validToken());
+        return server.profileImageUrl(handle, sha, this.session ? await this.validToken() : undefined);
       },
 
       profile_favicon: async (a) => {
