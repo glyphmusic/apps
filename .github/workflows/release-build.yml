@@ -17,10 +17,12 @@ jobs:
           # the build system, so a newer one would not start on older distros.
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, ext: tar.gz }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, ext: tar.gz }
-          # Intel Macs: cross-compiled on the Apple Silicon runner, which builds
-          # about twice as fast as the Intel one (15 vs ~6 min with cache).
-          - { os: macos-latest, target: x86_64-apple-darwin, ext: tar.gz }
-          - { os: macos-latest, target: aarch64-apple-darwin, ext: tar.gz }
+          # No macOS for now: GitHub had no free runner for over an hour. To bring
+          # it back, add these two and drop the darwin filter in
+          # scripts/publish-release.py. Intel Macs are cross-compiled on the
+          # Apple Silicon runner, which builds about twice as fast.
+          # - { os: macos-latest, target: x86_64-apple-darwin, ext: tar.gz }
+          # - { os: macos-latest, target: aarch64-apple-darwin, ext: tar.gz }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: zip }
     uses: ./.github/workflows/release-desktop.yml
     with:

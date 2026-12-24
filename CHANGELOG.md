@@ -1,10 +1,11 @@
-## 0.21.2 - 2026-12-24
+## 0.21.3 - 2026-12-24
 
 - "Recommended" below your playlists and the suggestions in "Add songs" show up faster, above all for playlists with lesser-known artists. One slow answer no longer holds back the rest, and coming back to a playlist shows them at once.
 - Covers no longer pop in while you scroll. They load about a screen ahead and stay for a while after they left, so scrolling back up shows them at once and runs more smoothly.
 - When this computer has almost no free storage left (under 2 GB), a warning at the top right says so, as that can slow Glyph down. It can check again or hide until the next start.
 - Playlist check: pointing at a song highlights the whole row, including its buttons, instead of only the left part.
 - Tidier spacing: buttons no longer touch the edge of a row or the card below them, for example "Sign out everywhere" in the device list, and the queue and the playlist check have no lines sticking out next to the highlighted song.
+- There is no macOS version of this update yet. Glyph on a Mac keeps working and stays on the version it has.
 
 ## 0.21.1 - 2026-12-24
 

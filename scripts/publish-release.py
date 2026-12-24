@@ -69,7 +69,8 @@ def platforms_for(selected):
     platforms = set(selected)
     if 'desktop' in platforms:
         platforms.remove('desktop')
-        platforms.update(DESKTOP)
+        # No macOS for now, see .github/workflows/release-build.yml.
+        platforms.update(target for target in DESKTOP if 'darwin' not in target)
         platforms.add('stream-deck')
     if platforms & {'android', 'wearos'}:
         platforms.add('play')
