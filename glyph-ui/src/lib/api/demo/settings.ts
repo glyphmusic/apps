@@ -116,6 +116,9 @@ import type {
   PluginSection, PluginUiState, PluginView, PrivacyReport, ProfileSettingsData, RdlpStatus, StorageStats, YtDlpStatus,
 } from "../../settings/types";
 
+// ?disk: almost full, shows the warning in the title bar. "Check again" finds free space the second time.
+let lowDisk = typeof location !== "undefined" && new URLSearchParams(location.search).has("disk") ? 2 : 0;
+
 const lag = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 const fail = (code: string): never => { throw new Error(code); };
 const b64 = (o: unknown) => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
@@ -411,6 +414,7 @@ export const handlers: Record<string, DemoHandler> = {
   profile_reorder_playlist: (_, a) => { st.profile.playlists = (a.order as string[]).filter((x) => st.profile.playlists.includes(x)); },
 
   storage_stats: () => st.storage,
+  disk_free: () => ({ free: (lowDisk-- > 0 ? 0.4 : 200) * 1024 ** 3, total: 931 * 1024 ** 3, drive: "C:" }),
   storage_clear: (_, a) => { (st.storage as any)[a.kind] = 0; },
   storage_set_download_dir: (ctx, a) => { ctx.config.storage.download_dir = a.pick ? "D:\\Music\\Demo Downloads" : null; ctx.emit("config", ctx.config); },
 

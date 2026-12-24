@@ -24,6 +24,7 @@
   import { statusLine, statusMark, watchStatus } from "../glyph-status.svelte";
   import { sendStatusReport } from "../play-mode.svelte";
   import TitleIndicators from "./TitleIndicators.svelte";
+  import { diskLow, watchDisk } from "./disk.svelte";
   import { titleHidden, titleMenu, type TitlePop } from "./indicators.svelte";
   import TitlePopover from "./TitlePopover.svelte";
   import PluginTopButton from "./PluginTopButton.svelte";
@@ -76,13 +77,15 @@
   // the profile picture that opens Settings > Status.
   const mark = $derived(statusMark());
   onMount(() => watchStatus());
+  onMount(() => { if (!onWeb()) return watchDisk(); });
+  const showDisk = $derived(diskLow() && !titleHidden.disk);
   $effect(() => sendStatusReport());
   const showBell = $derived(app.config.notifications?.bell !== false);
   const notifUnread = $derived(unreadCount());
   $effect(() => { if (app.account) void refreshNotifications(); });
   let pop = $state<TitlePop | null>(null);
-  $effect(() => { if ((pop?.kind === "status" && !mark) || (pop?.kind === "notifications" && !showBell)) pop = null; });
-  function togglePop(kind: "status" | "notifications", e: MouseEvent) {
+  $effect(() => { if ((pop?.kind === "status" && !mark) || (pop?.kind === "notifications" && !showBell) || (pop?.kind === "disk" && !showDisk)) pop = null; });
+  function togglePop(kind: "status" | "notifications" | "disk", e: MouseEvent) {
     const next = pop?.kind === kind ? null : { kind, anchor: e.currentTarget as HTMLElement };
     pop = next;
     if (next?.kind === "notifications") void refreshNotifications();
@@ -302,6 +305,23 @@
         oncontextmenu={(e) => { pop = null; titleMenu(e, "status", statusLine(t)); }}
       >
         <Icon name={mark === "info" ? "info" : "circle-alert"} size={16} />
+      </button>
+    {/if}
+    {#if showDisk}
+      <button
+        class="gs issue"
+        data-no-drag
+        transition:scale={{ duration: 150, start: 0.85 }}
+        class:open={pop?.kind === "disk"}
+        aria-label={t("disk.title")}
+        aria-haspopup="dialog"
+        aria-expanded={pop?.kind === "disk"}
+        use:tip={pop?.kind === "disk" ? undefined : t("disk.title")}
+        onmousedown={(e) => e.stopPropagation()}
+        onclick={(e) => togglePop("disk", e)}
+        oncontextmenu={(e) => { pop = null; titleMenu(e, "disk", t("disk.title")); }}
+      >
+        <Icon name="triangle-alert" size={16} />
       </button>
     {/if}
     <TitleIndicators bind:pop />

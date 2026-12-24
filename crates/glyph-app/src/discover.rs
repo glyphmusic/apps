@@ -25,6 +25,12 @@ type C<'a> = &'a Arc<Core>;
 
 /// The sleep timer turns the music down over its last stretch.
 const FADE: Duration = Duration::from_secs(30);
+/// Playlist suggestions stop waiting for slow answers after this long, once
+/// there are `SUGGEST_ENOUGH` songs to show.
+const SUGGEST_SOFT: Duration = Duration::from_millis(2500);
+/// Playlist suggestions never take longer than this.
+const SUGGEST_HARD: Duration = Duration::from_secs(10);
+const SUGGEST_ENOUGH: usize = 12;
 /// Radio answer asked again after this long (settings page).
 const RADIO_PROBE_TTL: Duration = Duration::from_secs(300);
 
@@ -1143,31 +1149,31 @@ pub async fn add_suggestions(core: C<'_>, id: String) -> Res<Vec<Track>> {
     } else {
         Vec::new()
     };
-    let near_songs = futures::future::join_all(neighbours.iter().map(|a| {
-        let b = b.clone();
-        let a = a.clone();
-        async move {
-            tokio::time::timeout(Duration::from_secs(4), b.artist_server(&a, lg))
-                .await
-                .ok()
-                .flatten()
-                .map(|s| s.top.into_iter().take(5).collect::<Vec<Track>>())
-                .unwrap_or_default()
-        }
-    }));
-    let (answers, near_songs) = futures::join!(futures::future::join_all(seeds.iter().map(|s| b.similar(s))), near_songs);
-    let mut found: Vec<(Track, f32)> = Vec::new();
-    for (i, t) in near_songs.into_iter().flat_map(|v| v.into_iter().enumerate()) {
-        let w = 0.8 - i as f32 * 0.1;
-        let key = track_key(&t);
-        match found.iter_mut().find(|(x, _)| track_key(x) == key) {
-            Some(f) => f.1 += w,
-            None => found.push((t, w)),
-        }
+    // Every answer counts as it comes in, so one slow lookup does not hold
+    // back the others.
+    let mut answers: futures::stream::FuturesUnordered<futures::future::BoxFuture<'_, Vec<(Track, f32)>>> = Default::default();
+    for a in &neighbours {
+        let b = &b;
+        answers.push(Box::pin(async move {
+            let top = b.artist_server(a, lg).await.map(|s| s.top).unwrap_or_default();
+            top.into_iter().take(5).enumerate().map(|(i, t)| (t, 0.8 - i as f32 * 0.1)).collect()
+        }));
     }
-    for sim in answers {
-        for (i, t) in sim.unwrap_or_default().into_iter().take(30).enumerate() {
-            let w = 1.0 - i as f32 / 40.0;
+    for s in &seeds {
+        let b = &b;
+        answers.push(Box::pin(async move {
+            let sim = b.similar(s).await.unwrap_or_default();
+            sim.into_iter().take(30).enumerate().map(|(i, t)| (t, 1.0 - i as f32 / 40.0)).collect()
+        }));
+    }
+    let have: HashSet<String> = own.iter().map(track_key).collect();
+    let mut found: Vec<(Track, f32)> = Vec::new();
+    let started = tokio::time::Instant::now();
+    loop {
+        let enough = found.iter().filter(|(t, _)| !have.contains(&track_key(t))).count() >= SUGGEST_ENOUGH;
+        let until = started + if enough { SUGGEST_SOFT } else { SUGGEST_HARD };
+        let Ok(Some(songs)) = tokio::time::timeout_at(until, answers.next()).await else { break };
+        for (t, w) in songs {
             let key = track_key(&t);
             match found.iter_mut().find(|(x, _)| track_key(x) == key) {
                 Some(f) => f.1 += w,
@@ -1175,7 +1181,7 @@ pub async fn add_suggestions(core: C<'_>, id: String) -> Res<Vec<Track>> {
             }
         }
     }
-    let have: HashSet<String> = own.iter().map(track_key).collect();
+    drop(answers);
     let st = core.st();
     let bucket = glyph_core::taste::TimeBucket::now();
     if taste_on {

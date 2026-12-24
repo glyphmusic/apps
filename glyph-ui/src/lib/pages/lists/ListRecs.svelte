@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { rowEnter } from "../../ui.svelte";
   // Bottom "Recommended" songs section for own playlists (same suggestion engine
   // as AddSongsPanel). Extracted from ListView.svelte to keep list layout modular.
@@ -11,7 +12,7 @@
   import Skeleton from "../../components/Skeleton.svelte";
   import SkeletonSwap from "../../components/SkeletonSwap.svelte";
   import { app } from "../../state.svelte";
-  import { backend } from "../../api/backend";
+  import { playlistSuggestions } from "../../playlist-suggestions";
   import { t } from "../../i18n.svelte";
   import { rating, trackKey, type Track } from "../../api/types";
   import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
@@ -37,20 +38,22 @@
   let rawRecs = $state<Track[]>([]);
   let recsLoading = $state(false);
   let recEpoch = $state(0);
+  let shownEpoch = 0;
 
   const ownId = $derived(app.config.ui.recommendations !== false ? own.id : "");
   const haveKeys = $derived(new Set((own.tracks ?? []).map(trackKey)));
 
   $effect(() => {
     const pid = ownId;
-    void recEpoch;
+    const fresh = recEpoch !== shownEpoch;
+    shownEpoch = recEpoch;
     rawRecs = [];
     if (!pid) { recsLoading = false; return; }
     let alive = true;
     recsLoading = true;
-    backend().call<Track[]>("add_suggestions", { id: pid }).then((v) => {
+    playlistSuggestions(pid, untrack(() => own.tracks?.length ?? 0), fresh).then((v) => {
       if (!alive) return;
-      rawRecs = (v ?? []).filter((x) => app.allowed(x));
+      rawRecs = v.filter((x) => app.allowed(x));
       recsLoading = false;
     }).catch(() => { if (alive) recsLoading = false; });
     return () => { alive = false; };

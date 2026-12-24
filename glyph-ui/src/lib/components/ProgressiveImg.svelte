@@ -31,8 +31,9 @@
   let el: HTMLImageElement | undefined = $state();
   let width = $state(0);
   let near = $state(false);
+  let ahead = $state(false);
   $effect(() => {
-    if (el) return observeArtwork(el, visible => { near = visible; });
+    if (el) return observeArtwork(el, (visible, onScreen) => { ahead = !onScreen; near = visible; }, () => seen);
   });
   let readyMedium = $state<string | null>(null);
   let readyHigh = $state<string | null>(null);
@@ -207,7 +208,7 @@
     src={activeSrc ?? undefined}
     {alt}
     {draggable}
-    decoding={app.isImageWarm(activeSrc) ? "sync" : "async"}
+    decoding={app.isImageWarm(activeSrc) && !ahead ? "sync" : "async"}
     onload={handleLoad}
     onerror={handleError}
   />

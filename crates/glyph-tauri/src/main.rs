@@ -285,6 +285,7 @@ fn main() {
             tauri_commands::playlist_remove_cover,
             tauri_commands::album_meta,
             tauri_commands::storage_stats,
+            tauri_commands::disk_free,
             tauri_commands::storage_clear,
             tauri_commands::storage_set_download_dir,
             tauri_commands::pick_folders,

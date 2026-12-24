@@ -604,6 +604,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         }
         "album_meta" => res(storage::album_meta(core, req(&args, "title")?, req(&args, "artist")?).await),
         "storage_stats" => res(storage::storage_stats(core).await),
+        "disk_free" => res(storage::disk_free().await),
         "reset_local_data" => {
             if core.backend_or_err()?.account().is_some() {
                 return Err("Sign out before resetting Glyph".into());

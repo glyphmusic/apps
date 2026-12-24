@@ -495,14 +495,19 @@ impl Deezer {
         }
         let v = self.get(&format!("{API}/artist/{artist_id}/related"), &[("limit", "8")]).await?;
         let rel: Related = serde_json::from_value(v)?;
-        let mut per_artist: Vec<Vec<Track>> = Vec::new();
-        for a in rel.data.into_iter().filter_map(|a| a.id).take(6) {
-            if let Ok(v) = self.get(&format!("{API}/artist/{a}/top"), &[("limit", "3")]).await {
-                if let Ok(l) = serde_json::from_value::<DList>(v) {
-                    per_artist.push(l.data.into_iter().filter_map(convert).collect());
-                }
-            }
-        }
+        // Three at a time: several songs are asked about at once, and Deezer
+        // allows 50 requests in 5 seconds.
+        use futures::stream::StreamExt;
+        let per_artist: Vec<Vec<Track>> = futures::stream::iter(rel.data.into_iter().filter_map(|a| a.id).take(6))
+            .map(|a| async move {
+                let v = self.get(&format!("{API}/artist/{a}/top"), &[("limit", "3")]).await.ok()?;
+                let l: DList = serde_json::from_value(v).ok()?;
+                Some(l.data.into_iter().filter_map(convert).collect())
+            })
+            .buffered(3)
+            .filter_map(futures::future::ready)
+            .collect()
+            .await;
         let mut out = Vec::new();
         for round in 0..3 {
             for list in &per_artist {

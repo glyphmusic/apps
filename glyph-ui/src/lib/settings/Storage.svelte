@@ -287,6 +287,7 @@
   .stop:hover .sdot { border-color: rgba(255, 255, 255, .8); transform: translate(-50%, -50%) scale(1.08); }
   .stop.on .sdot { width: 15px; height: 15px; border: 4px solid var(--accent); background: #0e0e0e; }
   .sl { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .52); white-space: nowrap; transition: color .15s; }
+  :global(html.compact) .sl { white-space: normal; text-align: center; }
   .stop:hover .sl { color: rgba(255, 255, 255, .85); }
   .sl.on { font-weight: 600; color: #fff; }
   .act { padding-top: 2px; display: flex; flex-wrap: wrap; gap: 10px; }

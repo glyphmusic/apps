@@ -7,7 +7,7 @@ import { partLocalNow, playMode, playModeNow, tempLocalParts } from "../play-mod
 import { onWeb } from "../web";
 
 export type TitlePop = {
-  kind: "mode" | "connection" | "status" | "notifications";
+  kind: "mode" | "connection" | "status" | "notifications" | "disk";
   anchor: HTMLElement;
 };
 

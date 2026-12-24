@@ -59,5 +59,5 @@
 </PluginHost>
 
 <style>
-  .col { display: flex; flex-direction: column; gap: 22px; }
+  .col { display: flex; flex-direction: column; gap: 22px; padding-top: 8px; }
 </style>

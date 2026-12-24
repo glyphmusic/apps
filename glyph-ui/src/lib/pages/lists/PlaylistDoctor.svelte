@@ -306,18 +306,24 @@
   .grab { flex: none; padding-top: 10px; touch-action: none; }
   .handle { display: block; width: 36px; height: 4px; background: var(--ghost); border-radius: 2px; margin: 0 auto 10px; }
   header, .restorable, .song-actions, .ok { display: flex; align-items: center; }
-  header { flex: none; gap: 12px; padding: 0 0 12px 8px; }
+  header { flex: none; gap: 12px; padding: 0 8px 12px; }
   .title, .song { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   h2 { margin: 0; font-size: var(--lg); color: var(--text); overflow-wrap: anywhere; }
   .results { min-height: 0; }
   .issue { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .jump {
     flex: 1; min-width: 0; display: flex; align-items: center; text-align: left;
-    padding: 10px 4px 10px 8px; border-radius: 8px; transition: background-color .15s ease-out;
+    padding: 10px 4px 10px 8px; border-radius: 8px;
   }
   .jump:disabled { cursor: default; }
-  @media (hover: hover) { .jump:enabled:hover { background: var(--hover); } }
-  .jump:enabled:active { background: var(--active); }
+  .issue, .restorable { position: relative; isolation: isolate; padding-right: 8px; }
+  /* The highlight spans the whole row, action buttons included. */
+  .issue::before, .restorable::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 8px;
+    pointer-events: none; transition: background-color .15s ease-out;
+  }
+  @media (hover: hover) { :is(.issue, .restorable):has(> .jump:enabled):hover::before { background: var(--hover); } }
+  :is(.issue, .restorable):has(> .jump:enabled:active)::before { background: var(--active); }
   .restorable .reason { color: var(--dim); }
   .song-actions :global(button[aria-pressed="true"]) { background: var(--hover); }
   .options {
@@ -329,7 +335,6 @@
   .failed { grid-column: 1 / -1; color: var(--danger); padding-bottom: 6px; }
   .hidden-toggle :global(.btn), .results > :global(.btn) { width: 100%; }
   .restorable :global(.btn) { max-width: 46%; }
-  .issue + .issue { border-top: 1px solid var(--hover); }
   .mono { min-width: 2ch; margin-right: 8px; text-align: right; font-size: var(--xs); }
   strong { color: var(--text); font-weight: 600; font-size: var(--md); }
   .reason { color: var(--accent); overflow-wrap: anywhere; }

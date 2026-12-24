@@ -121,6 +121,8 @@
   let loadedKey = $state(untrack(() => (knownReady ? key : "")));
   let box: HTMLDivElement | undefined = $state();
   let near = $state(false);
+  // Decoding a cover that is not on screen yet must not hold up scrolling.
+  let ahead = $state(false);
 
   const displayUrl = $derived.by(() => {
     if (!near || !track) return null;
@@ -171,7 +173,8 @@
 
   $effect(() => {
     if (!box) return;
-    return observeArtwork(box, (visible) => {
+    return observeArtwork(box, (visible, onScreen) => {
+      ahead = !onScreen;
       near = visible;
       if (!visible) {
         loadedKey = "";
@@ -182,7 +185,7 @@
         timedOut = false;
         unveiling = false;
       }
-    });
+    }, () => phase === "ready");
   });
 
   $effect(() => {
@@ -533,7 +536,7 @@
   {/if}
   {#if renderSrc && displayPhase !== "none"}
     {#key swap}
-      <img src={renderSrc} alt="" draggable="false" decoding={knownUrl ? "sync" : "async"} class:hidden={displayPhase !== "ready"} class:reveal={displayPhase === "ready" && !fx.reduce && showUnveil} class:flat={fx.still} class:sharpen={swap > 0 && under !== null} onload={onImgLoad} onerror={onImgError} />
+      <img src={renderSrc} alt="" draggable="false" decoding={knownUrl && !ahead ? "sync" : "async"} class:hidden={displayPhase !== "ready"} class:reveal={displayPhase === "ready" && !fx.reduce && showUnveil} class:flat={fx.still} class:sharpen={swap > 0 && under !== null} onload={onImgLoad} onerror={onImgError} />
     {/key}
   {/if}
 </div>

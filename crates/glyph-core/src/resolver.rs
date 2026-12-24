@@ -119,7 +119,7 @@ impl MappingInner {
             Ok(()) => {
                 // Only subtract the changes covered by this snapshot; concurrent
                 // updates made while writing stay counted as unsaved.
-                let _ = self.unsaved.fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+                let _ = self.unsaved.try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
                     Some(cur.saturating_sub(pending))
                 });
                 if let Ok(mut f) = self.last_fail.lock() {

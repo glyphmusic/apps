@@ -1,7 +1,7 @@
 import { SvelteMap } from "svelte/reactivity";
 import { backend } from "../api/backend";
 import { deezerLead, splitArtists, type Track } from "../api/types";
-import { observeArtwork } from "../components/artwork";
+import { observeNear } from "../components/artwork";
 import { netDown } from "../net.svelte";
 import { titleFeatures } from "./artist-cache";
 
@@ -119,7 +119,7 @@ export function watchArtists(node: HTMLElement, track: Track | null | undefined)
       if (count > 1) pending.set(id, count - 1);
       else pending.delete(id);
     };
-    const stop = observeArtwork(node, visible => {
+    const stop = observeNear(node, visible => {
       if (!visible) return cancel();
       if (queued || lines.has(id) || loading.has(id)) return;
       queued = true;

@@ -334,6 +334,9 @@ export default defineConfig(({ mode }) => {
       outDir: web ? "dist-web" : "dist",
       emptyOutDir: true,
       rolldownOptions: {
+        // Some modules are imported lazily only to break import cycles (jam,
+        // collab), not to get a file of their own.
+        checks: { ineffectiveDynamicImport: false, bundlerTimings: false },
         output: {
           codeSplitting: {
             groups: [

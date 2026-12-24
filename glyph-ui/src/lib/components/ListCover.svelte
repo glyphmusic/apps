@@ -1,28 +1,3 @@
-<script lang="ts" module>
-  const callbacks = new WeakMap<Element, (visible: boolean) => void>();
-  let observer: IntersectionObserver | null = null;
-  function observeMosaic(el: Element, cb: (visible: boolean) => void): () => void {
-    if (typeof IntersectionObserver === "undefined") {
-      cb(true);
-      return () => {};
-    }
-    if (!observer) {
-      observer = new IntersectionObserver(
-        (entries) => {
-          for (const e of entries) callbacks.get(e.target)?.(e.isIntersecting);
-        },
-        { rootMargin: "220px 260px" },
-      );
-    }
-    callbacks.set(el, cb);
-    observer.observe(el);
-    return () => {
-      callbacks.delete(el);
-      observer?.unobserve(el);
-    };
-  }
-</script>
-
 <script lang="ts">
   // lists.rs list_cover: Liked = heart on a dark accent tile, Recent =
   // history icon, Downloads = download icon; playlists get a mosaic of
@@ -33,7 +8,7 @@
   import ArtistAvatar from "./ArtistAvatar.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
-  import { artworkTier } from "./artwork";
+  import { artworkTier, observeArtwork } from "./artwork";
   import { accentTile, themeColors } from "../theme";
   import type { ListKey } from "../api/types";
   import { cornerPx } from "../corners";
@@ -55,10 +30,10 @@
   $effect(() => {
     if (!mosaic || own?.cover || size >= 180) { near = true; return; }
     if (!box) return;
-    return observeMosaic(box, (visible) => {
+    return observeArtwork(box, (visible) => {
       near = visible;
       if (!visible) urls = [];
-    });
+    }, () => urls.length >= 2);
   });
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   // Picture size per tile, same rule as Cover: four covers get a quarter each,

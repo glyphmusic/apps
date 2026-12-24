@@ -321,7 +321,7 @@
             {@const ggap = gaps[en.gapKey] ?? 0}
             {@const unavail = !app.isDownloaded(en.tr) && isUnavailable(en.tr)}
             {#if drag && ggap > 0.5}<div class="gap" data-slot={en.gapKey} style:height="{ggap}px"></div>{/if}
-            <div class="qitem" data-part="queue-row" class:sep={ri > 0} data-qslot={en.gapKey} title={unavail ? t("tip.track_unavailable") : undefined}>
+            <div class="qitem" data-part="queue-row" data-qslot={en.gapKey} title={unavail ? t("tip.track_unavailable") : undefined}>
               <QueueRow track={en.tr} n={(en.i < manual ? en.i : en.i - manual) + 1} off={!app.allowed(en.tr) || unavail} queued={en.i < manual}
                 onclick={() => jump(base + en.i)} onremove={(e) => removeTrack(en.i, e)} ondown={(e) => down(e, en.i)}
                 oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: en.tr, queueIndex: base + en.i }); }} />
@@ -370,7 +370,6 @@
   .sec { flex: none; padding: 12px 4px 6px; display: flex; align-items: center; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .grp { padding: 4px; display: flex; flex-direction: column; }
   .qitem { content-visibility: auto; contain-intrinsic-size: auto 44px; }
-  .qitem.sep { border-top: 1px solid rgba(255, 255, 255, .06); }
   .gap { flex: none; }
   .foot { flex: none; padding: 12px 16px 14px; border-top: 1px solid rgba(255, 255, 255, .06); }
   .frow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

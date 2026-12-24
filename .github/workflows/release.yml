@@ -119,6 +119,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
+        env:
+          NODE_OPTIONS: --no-deprecation
         with:
           pattern: play-aab-*
           merge-multiple: true
@@ -162,6 +164,8 @@ jobs:
         with:
           ref: ${{ needs.detect.outputs.tag }}
       - uses: actions/download-artifact@v8
+        env:
+          NODE_OPTIONS: --no-deprecation
         with:
           pattern: release-*
           merge-multiple: true

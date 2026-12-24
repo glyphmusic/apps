@@ -735,6 +735,11 @@ pub async fn storage_stats(core: C<'_>) -> Res<Value> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn disk_free() -> Res<Value> {
+    storage::disk_free().await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn storage_clear(core: C<'_>, kind: String) -> Res {
     storage::storage_clear(&core, kind).await
 }

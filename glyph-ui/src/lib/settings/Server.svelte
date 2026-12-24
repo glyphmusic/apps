@@ -109,7 +109,7 @@
       <div class="evh">
         <SectionLabel text={t("privacy.events")} />
         <div class="fl"></div>
-        {#if report.events.length}<div class="clr"><Button onclick={clearEvents}>{t("privacy.events.clear")}</Button></div>{/if}
+        {#if report.events.length}<Button onclick={clearEvents}>{t("privacy.events.clear")}</Button>{/if}
       </div>
       {#if !report.events.length}
         <div class="none">{t("privacy.events.none")}</div>
@@ -165,9 +165,9 @@
   .col { display: flex; flex-direction: column; }
   .lead { padding: 0 2px 8px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .lv { font-size: calc(13px * var(--k)); }
-  .evh { display: flex; align-items: center; gap: 10px; }
+  .evh { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 14px 0 8px; }
+  .evh > :global(.sl) { padding: 0 2px; }
   .fl { flex: 1; }
-  .clr { padding-top: 16px; }
   .none { padding: 8px 2px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); }
   .ev { font-size: calc(12.5px * var(--k)); }
   .kh { display: flex; align-items: center; gap: 6px; }

@@ -52,6 +52,10 @@ jobs:
           npm --prefix glyph-ui run build
       - name: Build
         if: inputs.tag != '' || steps.rust_cache.outputs.cache-hit != 'true'
+        env:
+          # block 0.1.6 comes with souvlaki (macOS media keys), whose newest
+          # release still needs it. Only here: the Rust cache key covers CARGO_*.
+          CARGO_FUTURE_INCOMPAT_REPORT_FREQUENCY: never
         run: cargo build --release -p glyph-tauri --target ${{ inputs.target }}
       - name: Package
         if: inputs.tag != ''

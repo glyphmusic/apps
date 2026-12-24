@@ -14,6 +14,7 @@
   // after typing, up to 50 songs. Suggestions: songs similar to the
   // playlist's own (backend `add_suggestions`), liked songs / Home feeds
   // when the playlist is empty.
+  import { untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -31,6 +32,7 @@
   import { app } from "../state.svelte";
   import { onWeb } from "../web";
   import { backend } from "../api/backend";
+  import { playlistSuggestions } from "../playlist-suggestions";
   import { t, tf } from "../i18n.svelte";
   import { rating, type SearchResults, type Track } from "../api/types";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
@@ -79,7 +81,7 @@
     if (!pid) return;
     let alive = true;
     suggLoading = true;
-    backend().call<Track[]>("add_suggestions", { id: pid }).then((v) => { if (alive) { sugg = (v ?? []).filter((x) => app.allowed(x)); suggLoading = false; } });
+    playlistSuggestions(pid, untrack(() => pl?.tracks?.length ?? 0)).then((v) => { if (alive) { sugg = v.filter((x) => app.allowed(x)); suggLoading = false; } }).catch(() => { if (alive) suggLoading = false; });
     return () => { alive = false; clearTimeout(timer); seq++; };
   });
 
@@ -232,7 +234,7 @@
   .sheet .tabs :global(.o) { height: 38px; }
   .sheet .search { height: 44px; border-radius: 12px; }
   .sheet .search input, .sheet .imp-in { font-size: 16px; }
-  .sheet .row { height: 60px; padding-right: 0; }
+  .sheet .row { height: 60px; }
   .sheet .t { font-size: var(--md); }
   .sheet .ar { font-size: var(--sm); }
 </style>

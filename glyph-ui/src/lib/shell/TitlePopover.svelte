@@ -13,7 +13,9 @@
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { gstatus } from "../glyph-status.svelte";
-  import { connectionInfo, inspectConnection, modeLabel, type TitlePop } from "./indicators.svelte";
+  import { connectionInfo, inspectConnection, modeLabel, titleHidden, type TitlePop } from "./indicators.svelte";
+  import { checkDisk, disk, diskLow } from "./disk.svelte";
+  import { formatBytes } from "../settings/util";
   import { onWeb } from "../web";
   import { PLAY_PARTS, partLocal, playMode, reportedDown, setPartLocal, setPlayMode, tempLocalParts } from "../play-mode.svelte";
   import { adv } from "../settings/advanced.svelte";
@@ -93,12 +95,21 @@
     app.settingsOpen = false;
     app.navigate("notifications");
   }
+  // "Check again" always answers: the warning goes with a toast, or says so.
+  let stillLow = $state(false);
+  async function recheckDisk() {
+    stillLow = false;
+    await checkDisk();
+    if (diskLow()) stillLow = true;
+    else app.toast(t("disk.ok"));
+  }
   const unread = $derived(kind === "notifications" ? unreadCount() : 0);
   const title = $derived(
     kind === "notifications"
       ? t("notif.title")
       : kind === "connection" ? t("connection.title")
       : kind === "mode" ? modeLabel()
+      : kind === "disk" ? t("disk.title")
       : data ? t(`gstatus.overall.${data.overall}`) : "",
   );
 </script>
@@ -218,6 +229,18 @@
         {/if}
       </div>
     {/if}
+  {:else if kind === "disk"}
+    <p class="body">{t("disk.body")}</p>
+    {#if disk.space}
+      <ul class="svcs full">
+        <li class="svc">{t("disk.free")}{disk.space.drive ? ` (${disk.space.drive})` : ""}<span class="space"><strong>{formatBytes(disk.space.free)}</strong> / {formatBytes(disk.space.total)}</span></li>
+      </ul>
+    {/if}
+    {#if stillLow}<p class="body" role="status" in:fade={{ duration: fx.reduce ? 0 : 180 }}>{t("disk.still")}</p>{/if}
+    <div class="acts">
+      <button type="button" class="more wide" use:tip={t("title.hide")} onclick={() => { titleHidden.disk = true; onclose(); }}>{t("disk.dismiss")}</button>
+      <button type="button" class="more sq" class:busy={disk.checking} disabled={disk.checking} aria-label={t("ytdlp.recheck")} use:tip={t("ytdlp.recheck")} onclick={recheckDisk}><Icon name="refresh-cw" size={15} /></button>
+    </div>
   {:else if data}
     {@const bad = data.services
       .filter((s) => (s.shown_state ?? s.state) === "down" || (s.shown_state ?? s.state) === "slow")
@@ -294,4 +317,11 @@
   .svc strong { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .more { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; height: 29px; margin-top: 4px; padding: 0 11px; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .8); transition: background-color .12s, color .12s; }
   .more:hover { background: rgba(255, 255, 255, .11); color: #fff; }
+  .more:disabled { opacity: .5; pointer-events: none; }
+  .svcs.full { background: color-mix(in srgb, var(--danger) 16%, transparent); }
+  .space { white-space: nowrap; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .space strong { color: var(--danger); }
+  .acts { display: flex; gap: 6px; margin-top: 4px; }
+  .acts .more { margin-top: 0; height: 34px; }
+  .busy :global(.ic) { animation: spin .8s linear infinite; }
 </style>

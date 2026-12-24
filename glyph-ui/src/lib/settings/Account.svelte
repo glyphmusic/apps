@@ -172,7 +172,7 @@
       <SectionLabel text={tf("account.devices", { n: st.devices?.filter((d) => !d.service || d.service === "music").length ?? 0, max: st.device_limit })} />
       <div class="fl"></div>
       {#if st.devices?.length}
-        <div class="dva"><Button kind="danger" icon="log-out" onclick={A.requestSignOutAll}>{t("account.devices.signout_all")}</Button></div>
+        <Button kind="danger" icon="log-out" onclick={A.requestSignOutAll}>{t("account.devices.signout_all")}</Button>
       {/if}
     </div>
     <Rows>
@@ -372,8 +372,8 @@
   .priv { padding-top: 14px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .4); }
   .dicon { width: 40px; height: 40px; border-radius: 8px; background: rgba(255, 255, 255, .04); display: grid; place-items: center; }
   .dicon.cur { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-  .dvh { display: flex; align-items: center; gap: 10px; }
-  .dva { padding-top: 16px; }
+  .dvh { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 14px 0 8px; }
+  .dvh > :global(.sl) { padding: 0 2px; }
   .sdesc { padding-bottom: 6px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); }
   .pfp-btn { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; cursor: pointer; padding: 0; }
   .pfp-btn:disabled { cursor: wait; }

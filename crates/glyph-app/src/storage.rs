@@ -749,6 +749,62 @@ pub async fn storage_stats(core: C<'_>) -> Res<Value> {
     }))
 }
 
+/// Free and total bytes for this user on the drive of `dir`.
+#[cfg(windows)]
+fn disk_space(dir: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(dir: *const u16, free: *mut u64, total: *mut u64, all_free: *mut u64) -> i32;
+    }
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut free, mut total) = (0, 0);
+    // SAFETY: `wide` ends with a zero, the numbers outlive the call and the
+    // last pointer may be null.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
+    (ok != 0).then_some((free, total))
+}
+
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)] // The field sizes differ between systems.
+fn disk_space(dir: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: all zero is a valid `statvfs`, `path` ends with a zero and both
+    // outlive the call.
+    let s = unsafe {
+        let mut s: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(path.as_ptr(), &mut s) != 0 {
+            return None;
+        }
+        s
+    };
+    let block = s.f_frsize as u64;
+    Some((s.f_bavail as u64 * block, s.f_blocks as u64 * block))
+}
+
+/// Space on the drive Glyph and the system write to; the fuller one when
+/// Glyph's data and the temporary files are on two. Null when unknown.
+pub async fn disk_free() -> Res<Value> {
+    crate::rt::spawn_blocking(|| {
+        [glyph_core::paths::data_dir(), std::env::temp_dir()]
+            .iter()
+            .filter_map(|dir| {
+                let dir = dir.ancestors().find(|d| d.is_dir())?;
+                let (free, total) = disk_space(dir)?;
+                let drive = match dir.components().next() {
+                    Some(std::path::Component::Prefix(p)) => p.as_os_str().to_string_lossy().into_owned(),
+                    _ => String::new(),
+                };
+                Some((free, total, drive))
+            })
+            .min_by_key(|s| s.0)
+            .map_or(Value::Null, |(free, total, drive)| json!({ "free": free, "total": total, "drive": drive }))
+    })
+    .await
+    .map_err(err)
+}
+
 pub async fn storage_clear(core: C<'_>, kind: String) -> Res {
     let k = match kind.as_str() {
         "covers" => StorageKind::Covers,
