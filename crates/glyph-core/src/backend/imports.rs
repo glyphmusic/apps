@@ -38,6 +38,12 @@ impl Backend {
         .await?
     }
 
+    /// The picture of an imported list as WebP bytes (see `import::covers`).
+    pub async fn import_cover(&self, known: Option<String>, link: Option<String>) -> anyhow::Result<Vec<u8>> {
+        let http = self.cur().http.clone();
+        self.spawn(async move { import::covers::fetch(&http, known.as_deref(), link.as_deref()).await }).await?
+    }
+
     /// The library of a connected service (`keys`: the app's current keys,
     /// which may be newer than the backend's).
     pub fn library_source(

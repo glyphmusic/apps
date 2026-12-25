@@ -152,14 +152,59 @@ impl Inner {
 
     /// YouTube runs on this device: chosen in settings, or for now because
     /// status.glyph.my reports the Companion down or the server answered a
-    /// YouTube call with 403 (official server only, and only when yt-dlp is
-    /// ready here).
+    /// YouTube call with 403 (official server only, and only when r-dlp or
+    /// yt-dlp is installed here).
     pub(super) fn youtube_local(&self) -> bool {
         if !self.signed_in() { return false; }
         self.config.providers.youtube_mode == config::YouTubeMode::Local
             || (crate::outage::companion_out()
                 && self.server.as_ref().is_some_and(|s| crate::outage::is_official(s.base_url()))
-                && self.providers.youtube.as_ref().is_some_and(|y| y.local().is_some()))
+                && self.youtube_ready())
+    }
+
+    /// This device has a program that can fetch YouTube audio.
+    pub(super) fn youtube_ready(&self) -> bool {
+        self.providers.youtube.as_ref().and_then(|y| y.local()).is_some_and(|y| y.ready())
+    }
+
+    /// The Companion is out and nothing here can fetch YouTube audio (phones,
+    /// computers without r-dlp and yt-dlp): songs play as they do for guests,
+    /// from the free sources or in the YouTube player, instead of not at all.
+    fn like_guest_for_now(&self) -> bool {
+        crate::outage::companion_out()
+            && self.config.providers.enabled.contains(&ProviderId::YouTube)
+            && self.server.as_ref().is_some_and(|s| crate::outage::is_official(s.base_url()))
+            && self.server_may_rescue()
+            && !self.youtube_ready()
+    }
+
+    /// The server may get a YouTube song this device could not. Not in local
+    /// mode (search, YouTube and recommendations all on this device), which
+    /// promises to leave the server out. Phones have no extractor of their
+    /// own, so there it always may.
+    fn server_may_rescue(&self) -> bool {
+        cfg!(any(target_os = "android", target_os = "ios"))
+            || !self.config.providers.local_search
+            || self.config.taste.server_collab
+    }
+
+    /// The counterpart of [`Self::rescue_on_this_computer`]: YouTube runs on
+    /// this device, but it could not get the song (nothing installed, or the
+    /// extractor failed), so the server is asked before the song gives up.
+    async fn rescue_on_server(&self, t: &Track, queue_check: bool) -> Option<Resolved> {
+        if !self.server_may_rescue() { return None; }
+        let server = self.live_server()?;
+        tracing::info!("no YouTube audio on this device, asking the server");
+        match server.resolve_with_options(t, &[ProviderId::YouTube], true, queue_check).await {
+            Ok(resp) => {
+                let source = resp.source.filter(|s| matches!(s, PlaybackSource::Stream { provider: ProviderId::YouTube, .. }))?;
+                Some(Resolved { track: resp.matched.unwrap_or_else(|| t.clone()), source, confidence: resp.confidence })
+            }
+            Err(e) => {
+                tracing::info!("the server has no YouTube audio either: {e:#}");
+                None
+            }
+        }
     }
 
     /// YouTube is enabled and yt-dlp runs on this machine.
@@ -394,7 +439,7 @@ impl Inner {
         if self.local_youtube_on() || !self.config.providers.enabled.contains(&ProviderId::YouTube) {
             return None;
         }
-        self.providers.youtube.as_ref().filter(|y| y.local().is_some())?;
+        if !self.youtube_ready() { return None; }
         tracing::info!("server found no YouTube audio, trying this computer");
         let first = self.local_youtube_match_here(t, hint, true).await;
         self.local_youtube_from(t, first, false).await
@@ -643,7 +688,7 @@ impl Inner {
         let enabled = &self.config.providers.enabled;
         let mut order = Vec::new();
         for p in self.resolver.priority().iter().chain(enabled) {
-            if *p != ProviderId::YouTube && Resolver::is_full_source_id(*p) && enabled.contains(p) && !order.contains(p) {
+            if *p != ProviderId::YouTube && !self.config.providers.youtube_only && Resolver::is_full_source_id(*p) && enabled.contains(p) && !order.contains(p) {
                 order.push(*p);
             }
         }
@@ -653,8 +698,20 @@ impl Inner {
             if order.is_empty() { return Ok(None); }
             match server.resolve_with_options(t, &order, false, queue_check).await {
                 Ok(resp) => {
-                    let Some(source) = resp.source.filter(|s| enabled.contains(&s.provider())) else { return Ok(None) };
+                    let source = resp.source.filter(|s| enabled.contains(&s.provider()));
                     let track = resp.matched.unwrap_or_else(|| t.clone());
+                    // The server finds nothing on YouTube while its Companion is
+                    // out. The whole song beats a 30-second preview, so look
+                    // for the video from here.
+                    let preview = matches!(source, Some(PlaybackSource::Preview { .. }));
+                    if youtube && (source.is_none() || preview) {
+                        match self.youtube_player(t).await {
+                            Ok(Some(r)) => return Ok(Some(r)),
+                            Err(e) if !preview => return Err(e),
+                            _ => {}
+                        }
+                    }
+                    let Some(source) = source else { return Ok(None) };
                     // Older servers can still return a proxy or a direct YouTube URL.
                     if source.provider() == ProviderId::YouTube {
                         let id = match &source {
@@ -681,6 +738,12 @@ impl Inner {
         }
         if let Some(r) = self.resolver.search_sources(t, order).await { return Ok(Some(r)); }
         if !youtube { return Ok(self.resolver.resolve_preview(t).await); }
+        self.youtube_player(t).await
+    }
+
+    /// The song in the YouTube player: only the video is looked up here, never
+    /// an audio address.
+    async fn youtube_player(&self, t: &Track) -> Result<Option<Resolved>> {
         if let Some(id) = provider::id_at(ProviderId::YouTube, t) {
             return Ok(Self::embed(t.clone(), id, 1.0));
         }
@@ -705,11 +768,27 @@ impl Inner {
         if !self.media_session().await {
             return self.resolve_guest(t, queue_check).await;
         }
+        if self.like_guest_for_now() {
+            tracing::info!("Companion out and no extractor here, playing like a guest");
+            // The same recording as usual first; the free sources have fewer
+            // songs and more namesakes.
+            if !Resolver::is_full_source_id(t.source) || t.source == ProviderId::YouTube {
+                match self.youtube_player(t).await {
+                    Ok(Some(r)) => return Ok(Some(r)),
+                    Ok(None) => {}
+                    Err(e) => tracing::info!("YouTube search failed: {e:#}"),
+                }
+            }
+            return self.resolve_guest(t, queue_check).await;
+        }
         if self.youtube_local()
             && self.config.providers.enabled.contains(&ProviderId::YouTube)
             && (self.config.providers.youtube_only || t.source == ProviderId::YouTube || self.resolver.priority().first() == Some(&ProviderId::YouTube))
         {
-            return self.local_youtube_opts(t, None, queue_check).await.map(Some)
+            if let Some(r) = self.local_youtube_opts(t, None, queue_check).await {
+                return Ok(Some(r));
+            }
+            return self.rescue_on_server(t, queue_check).await.map(Some)
                 .ok_or_else(|| anyhow!(crate::ERR_YOUTUBE_FAILED));
         }
         if let Some(server) = self.live_server() {
@@ -819,10 +898,16 @@ impl Inner {
         }
         if self.youtube_local()
             && (self.config.providers.youtube_only || t.source == ProviderId::YouTube || self.resolver.priority().first() == Some(&ProviderId::YouTube)) {
-            if let Some((matched, _)) = self.local_youtube_match(t, None).await {
-                return Ok(self.download_at(ProviderId::YouTube, &matched).await.map(|url| (ProviderId::YouTube, url)));
+            let matched = self.local_youtube_match(t, None).await;
+            if let Some((matched, _)) = &matched {
+                if let Some(url) = self.download_at(ProviderId::YouTube, matched).await {
+                    return Ok(Some((ProviderId::YouTube, url)));
+                }
             }
-            return Err(anyhow!(crate::ERR_YOUTUBE_FAILED));
+            // As in playback: the server is asked when this device cannot.
+            if self.live_server().is_none() || !self.server_may_rescue() {
+                return if matched.is_some() { Ok(None) } else { Err(anyhow!(crate::ERR_YOUTUBE_FAILED)) };
+            }
         }
         // The official server out: the direct path below (`break 'server`).
         'server: { if let Some(server) = self.live_server() {

@@ -6,6 +6,7 @@
 //! found.
 
 pub mod accounts;
+pub mod covers;
 pub mod files;
 pub mod keyless;
 pub mod links;
@@ -240,39 +241,56 @@ pub async fn fetch_list_with_options(
                 let (name, tracks) = found?;
                 return Ok((ParsedList { name, label, tracks }, Some(url)));
             }
-            // The server first (its keys), then the app's own keys, then the
-            // ways that need no key at all. Skip the server while an active
-            // abuse block is cooling down whenever a local fallback can read it.
+            // Up to 100 songs come from the server. Longer lists are read by this
+            // device: the app's own keys first, then the ways that need no key
+            // at all. Skip the server while an active abuse block is cooling
+            // down whenever a local fallback can read it.
             let sc_on_server = matches!(src, RemoteSource::SoundCloud(_));
-            let mut first_err = None;
-            if let (Some(server), true) = (server, src.server_capable() || sc_on_server) {
-                if sc_on_server || !server.is_import_blocked() {
-                    match server.import_with_options(&url, progress, cancel).await {
-                        Ok(r) if !r.tracks.is_empty() => return Ok((ParsedList { name: r.name, label, tracks: r.tracks }, Some(url))),
-                        Ok(_) => {}
-                        Err(e) => first_err = Some(e),
+            if sc_on_server {
+                // Only the server can read SoundCloud, whatever the length.
+                let server = server.ok_or_else(|| anyhow!("SoundCloud links need the Glyph server or a SoundCloud client id"))?;
+                let r = server.import_with_options(&url, progress, cancel).await?;
+                return Ok((ParsedList { name: r.name, label, tracks: r.tracks }, Some(url)));
+            }
+            let (mut server_err, mut long) = (None, false);
+            let server = server.filter(|s| src.server_capable() && !s.is_import_blocked());
+            if let Some(server) = server {
+                match server.import_first_page(&url).await {
+                    Ok(Some(r)) if !r.tracks.is_empty() => return Ok((ParsedList { name: r.name, label, tracks: r.tracks }, Some(url))),
+                    Ok(Some(_)) => {}
+                    Ok(None) => {
+                        long = true;
+                        keyless::report_device(progress);
                     }
+                    Err(e) => server_err = Some(e),
                 }
             }
-            if sc_on_server {
-                return Err(first_err.unwrap_or_else(|| anyhow!("SoundCloud links need the Glyph server or a SoundCloud client id")));
+            if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
+                return Err(anyhow!("cancelled"));
             }
-            match fetch_direct(&src, providers).await {
-                Ok(list) if !list.tracks.is_empty() => Ok((list, Some(url))),
-                direct => match keyless_list(&src, http, progress, cancel).await {
-                    Some(Ok((name, tracks))) => Ok((ParsedList { name, label, tracks }, Some(url))),
-                    Some(Err(e)) => Err(first_err.unwrap_or(e)),
-                    None => match direct {
-                        Ok(list) => Ok((list, Some(url))),
-                        Err(e) => Err(first_err.unwrap_or(e)),
-                    },
+            let local_err = match fetch_direct(&src, providers).await {
+                Ok(list) if !list.tracks.is_empty() => return Ok((list, Some(url))),
+                direct => match (keyless_list(&src, http, progress, cancel).await, direct) {
+                    (Some(Ok((name, tracks))), _) => return Ok((ParsedList { name, label, tracks }, Some(url))),
+                    // What went wrong here says more than "server not reachable".
+                    (Some(Err(e)), _) => e,
+                    (None, Ok(list)) => return Ok((list, Some(url))),
+                    // Nothing on this device can read it (no key).
+                    (None, Err(e)) => server_err.unwrap_or(e),
                 },
+            };
+            // Last resort for a long list: page by page from a server that can.
+            if let (true, Some(server)) = (long, server) {
+                if let Ok(r) = server.import_with_options(&url, progress, cancel).await {
+                    return Ok((ParsedList { name: r.name, label, tracks: r.tracks }, Some(url)));
+                }
             }
+            Err(local_err)
         }
     }
 }
 
-/// Playlists read without any key (Spotify embed page, YouTube web page).
+/// Playlists read without any key (public Spotify and YouTube pages).
 async fn keyless_list(
     src: &RemoteSource,
     http: &reqwest::Client,
@@ -280,7 +298,7 @@ async fn keyless_list(
     cancel: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
 ) -> Option<Result<(String, Vec<Track>)>> {
     Some(match src {
-        RemoteSource::SpotifyPlaylist(id) => keyless::spotify_embed(http, "playlist", id).await,
+        RemoteSource::SpotifyPlaylist(id) => keyless::spotify_playlist(http, id, progress, cancel).await,
         RemoteSource::YouTubePlaylist(id) => keyless::youtube_playlist_with_progress(http, id, progress, cancel).await,
         _ => return None,
     })

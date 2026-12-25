@@ -389,6 +389,7 @@ fn toast_code_for(key: &str, detail: Option<&str>) -> Option<String> {
         "toast.no_source" => codes::GX_SRC_001,
         "toast.not_on_youtube" => codes::GX_SRC_002,
         "toast.youtube_failed" => codes::GX_SRC_003,
+        "toast.server_song_down" => codes::GX_SRV_009,
         "toast.resolve_error" => codes::GX_SRC_004,
         "toast.radio_error" => codes::GX_SRC_014,
         "toast.radio_empty" => codes::GX_SRC_015,

@@ -25,6 +25,7 @@
   import SongBadges from "../components/SongBadges.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import Spin from "../settings/Spin.svelte";
+  import ResolverHint from "../components/ResolverHint.svelte";
   import Segmented from "../settings/Segmented.svelte";
   import FadeScroll from "./panel/FadeScroll.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
@@ -54,7 +55,7 @@
   let pastedCounts = $state<[number, number]>([0, 0]);
   let importing = $state(false);
   let importError = $state<string | null>(null);
-  let prog = $state<{ done: number; total: number; phase?: "reading" | "matching" }>({ done: 0, total: 0 });
+  let prog = $state<{ done: number; total: number; phase?: "reading" | "matching"; device?: boolean }>({ done: 0, total: 0 });
   let linkSeq = 0;
 
   const q = $derived(query.trim());
@@ -156,12 +157,13 @@
                 <div class="st err"><span class="ii"><Icon name="info" size={13} color="rgba(255,255,255,.6)" /></span><span>{importError}</span></div>
               {:else if importing}
                 <div class="st spin"><Spin />{prog.phase === "matching" ? t("migrate.phase.matching") : t("dialog.playlist.reading")}{#if prog.total > 0} {tf("import.progress", { done: prog.done, total: prog.total })}{:else if prog.done > 0} {prog.done}{/if}</div>
+                {#if prog.device}<div class="st bad" transition:slide={{ duration: 160 }}>{t("import.device")}</div>{/if}
               {:else if linkFound}
                 <div class="st ok"><Icon name="check" size={13} color="rgba(255,255,255,.65)" />{tf("dialog.playlist.link.found", { kind: linkFound })}</div>
               {:else if pastedCounts[0] + pastedCounts[1] > 0}
                 <div class="st ok"><Icon name="check" size={13} color="rgba(255,255,255,.65)" />{tf("migrate.pasted", { songs: pastedCounts[0], lists: pastedCounts[1] })}</div>
               {:else if linkInput.trim()}
-                <div class="st bad">{t("import.unknown_link")}</div>
+                <div class="st bad">{t(onWeb() ? "import.web_unknown" : "import.unknown_link")}</div>
               {/if}
               <div class="imp-act">
                 <Button kind="primary" disabled={importing || !linkInput.trim()} onclick={doImportLink}>{importing ? t("dialog.importing") : t("dialog.import")}</Button>
@@ -169,6 +171,7 @@
                   <Button icon="folder-open" disabled={importing} onclick={() => backend().call("import_playlist_file", { playlist_id: id })}>{t("dialog.playlist.file")}</Button>
                 {/if}
               </div>
+              <ResolverHint />
             </div>
           {:else}
             <SkeletonSwap loading={!songs.length && loading}>

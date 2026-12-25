@@ -19,6 +19,24 @@ export function encodePicture(c: HTMLCanvasElement, quality = 0.82): string {
   return webp.startsWith("data:image/webp") ? webp : c.toDataURL("image/jpeg", quality);
 }
 
+/** The middle square of a loaded picture (`size` px, data URL). */
+function squareOf(im: HTMLImageElement, size: number): string {
+  const s = Math.min(im.naturalWidth, im.naturalHeight);
+  if (!s) throw new Error("empty image");
+  const [c, g] = pictureCanvas(size, size);
+  g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+  return encodePicture(c);
+}
+
+/** A picture from the web as a centre-cropped square (data URL). Its host must allow reading it. */
+export async function squarePictureFrom(url: string, size = 512): Promise<string> {
+  const im = new Image();
+  im.crossOrigin = "anonymous";
+  im.src = url;
+  await im.decode();
+  return squareOf(im, size);
+}
+
 /** Opens the file picker; resolves with a centre-cropped square picture
  *  (`size` px, data URL), or null when the user picks nothing. */
 export function pickSquarePicture(size = 512): Promise<string | null> {
@@ -34,11 +52,7 @@ export function pickSquarePicture(size = 512): Promise<string | null> {
       const im = new Image();
       im.onload = () => {
         URL.revokeObjectURL(url);
-        const s = Math.min(im.naturalWidth, im.naturalHeight);
-        if (!s) return fail(new Error("empty image"));
-        const [c, g] = pictureCanvas(size, size);
-        g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, size, size);
-        done(encodePicture(c));
+        try { done(squareOf(im, size)); } catch (e) { fail(e); }
       };
       im.onerror = () => { URL.revokeObjectURL(url); fail(new Error("unreadable image")); };
       im.src = url;

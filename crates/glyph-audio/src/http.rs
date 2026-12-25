@@ -263,6 +263,15 @@ fn status_error(resp: reqwest::blocking::Response, glyph_media: bool) -> io::Err
     io_err(format!("HTTP {status}"))
 }
 
+/// The server has no free slot for this song right now (a 429 in plain
+/// text). That passes within seconds. A limit on the account comes as JSON
+/// and is final: asking again would only prolong it.
+fn busy(resp: &reqwest::blocking::Response, glyph_media: bool) -> bool {
+    glyph_media && resp.status().as_u16() == 429
+        && resp.headers().get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/plain"))
+}
+
 const CHUNK: u64 = 384 * 1024;
 // About 12 seconds at 160 kbps: covers companion latency during the first refill.
 const FIRST_CHUNK: u64 = 256 * 1024;
@@ -525,7 +534,7 @@ impl HttpSource {
             {
                 Ok(resp) if attempt + 1 < RETRIES
                     && !resp.headers().contains_key("x-glyph-error-code")
-                    && (resp.status().as_u16() == 408 || resp.status().is_server_error()) =>
+                    && (resp.status().as_u16() == 408 || resp.status().is_server_error() || busy(&resp, account_media)) =>
                 {
                     // Retry gateway failures on open just as we do on a
                     // refill. Explicit refusals need a different source.
@@ -751,7 +760,8 @@ impl HttpSource {
                     // An expired or refused link (4xx) does not heal by
                     // waiting: hand it to the player at once. Server errors
                     // get the pauses above like a network error.
-                    let stop = (resp.status().is_client_error() && resp.status().as_u16() != 408)
+                    let passing = resp.status().as_u16() == 408 || busy(&resp, self.account_media);
+                    let stop = (resp.status().is_client_error() && !passing)
                         || resp.headers().contains_key("x-glyph-error-code");
                     if resp.status().as_u16() == 416 {
                         skip_cache(&self.url);
@@ -1087,6 +1097,34 @@ mod tests {
         let mut tail = Vec::new();
         source.read_to_end(&mut tail).unwrap();
         assert_eq!(tail, data[data.len() - 37..]);
+        server.join().unwrap();
+    }
+
+    /// A busy server in the middle of a song is no reason to stop it.
+    #[test]
+    fn busy_server_is_asked_again_but_a_limit_is_final() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for reply in [
+                "206 Partial Content\r\nContent-Range: bytes 0-9/30\r\nContent-Length: 10\r\n\r\n0123456789",
+                "429 Too Many Requests\r\nContent-Type: text/plain;charset=UTF-8\r\nContent-Length: 17\r\n\r\nMedia unavailable",
+                "206 Partial Content\r\nContent-Range: bytes 10-19/30\r\nContent-Length: 10\r\n\r\nabcdefghij",
+                "429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                stream.read(&mut request).unwrap();
+                stream.write_all(format!("HTTP/1.1 {}", reply.replacen("\r\n", "\r\nConnection: close\r\n", 1)).as_bytes()).unwrap();
+            }
+        });
+        let mut source = HttpSource::open(&format!("http://{address}/v1/audio/youtube/busy")).unwrap();
+        source.prefetch_enabled = false;
+        let mut all = [0; 20];
+        source.read_exact(&mut all).unwrap();
+        assert_eq!(&all, b"0123456789abcdefghij");
+        let limit = source.read(&mut all).unwrap_err().to_string();
+        assert!(limit.contains("HTTP 429"), "{limit}");
         server.join().unwrap();
     }
 

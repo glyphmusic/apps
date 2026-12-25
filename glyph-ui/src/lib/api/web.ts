@@ -14,6 +14,7 @@ import type {
 } from "./types";
 import { PROVIDER_NAME, isYoutubeCover, primaryArtist, trackKey } from "./types";
 import { WebDiscovery } from "./web-discovery";
+import { squarePictureFrom } from "../picture";
 import { QueueUndo, WebDrift, smartOrder } from "./web-drift";
 import { computeHomeTop, emptyLibrary, newPlaylistId, webLibraryHandlers } from "./web-library";
 import { webPreviewHandlers } from "./web-preview";
@@ -30,6 +31,7 @@ import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings
 import { WebEngine } from "./web-player";
 import { ERROR_CODES } from "../errors";
 import { WebStats } from "./web-stats";
+import { parseImportLink, readImportLink } from "./web-import";
 import { privateCounts, privateOnStart, privateStatus, setPrivate } from "./private-listen";
 import { activeBreaks, buildServerRecommendPayload, detectVersions, recordWebSessionEvent, excludedKeys, isTemporarySkip, recordFatigue } from "./web-taste";
 import { cancelSoon, installId, load, save, saveSoon, LibraryStorage, watchLibrary, onStorageFailure, storageErrorCode } from "./web-store";
@@ -506,6 +508,15 @@ export class WebBackend implements Backend {
     if (!this.subs.has(ev)) this.subs.set(ev, new Set());
     this.subs.get(ev)!.add(cb);
     return () => this.subs.get(ev)?.delete(cb);
+  }
+
+  /** Gives an imported playlist the picture it has at its service, if it can be read. */
+  private async importCover(id: string, url: string | null): Promise<void> {
+    if (!url) return;
+    try {
+      const data = await squarePictureFrom(url);
+      if (!this.library.playlists.find((p) => p.id === id)?.cover) await this.handlers.playlist_set_cover({ id, data });
+    } catch { /* the playlist keeps the cover made of its songs */ }
   }
 
   private async coverRaw(t: Track, signal?: AbortSignal): Promise<string | null> {
@@ -1348,7 +1359,7 @@ export class WebBackend implements Backend {
     }
     this.skips = 0;
     this.engine.stop();
-    const key = reason === "no_source" ? "toast.no_source" : reason === "server_failed" ? "toast.web_server_failed" : "toast.player_error";
+    const key = reason === "no_source" ? "toast.no_source" : reason === "server_failed" ? "toast.server_song_down" : "toast.player_error";
     this.emit("toast", { text: key, key, vars: { e: p.current?.title ?? code }, code, kind: "warn" });
     p.status = "error";
     this.emit("player", { status: "error", error: reason, position: p.position });
@@ -2229,8 +2240,42 @@ export class WebBackend implements Backend {
             return await this.handlers.share_open({ id });
           } catch { /* fall through */ }
         }
+        if (parseImportLink(text)) {
+          try {
+            const { name, tracks, cover } = await readImportLink(text);
+            if (a.ask) return { kind: "pick", tracks };
+            const id = await this.handlers.playlist_create({ name, tracks }) as string;
+            void this.importCover(id, cover);
+            this.toast("import.done", "ok", { n: tracks.length });
+            return { kind: "playlist", id };
+          } catch (e) {
+            this.toast("import.failed", "info", { e: e instanceof Error ? e.message : String(e) });
+            return undefined;
+          }
+        }
         this.toast("web.app_only", "info");
         return undefined;
+      },
+      // ---- playlist links (api/web-import.ts) ----
+      import_parse_url: (a) => parseImportLink(String(a.url ?? "")),
+      migrate_pasted: () => [0, 0],
+      import_link: async (a) => {
+        try {
+          const list = await readImportLink(String(a.url ?? ""));
+          const own = a.playlist_id ? playlist(String(a.playlist_id)) : null;
+          let id = own?.id, added = list.tracks;
+          if (own) {
+            const have = new Set(own.tracks.map((x) => `${x.source}:${x.id}`));
+            added = list.tracks.filter((x) => !have.has(`${x.source}:${x.id}`));
+            if (added.length) await this.handlers.playlist_add({ id, tracks: added });
+          } else {
+            id = await this.handlers.playlist_create({ name: a.name || list.name, tracks: added }) as string;
+            void this.importCover(id, list.cover);
+          }
+          if (added.length) this.toast("import.done", "ok", { n: added.length });
+          else this.toast("import.nothing_new", "info");
+          return { error: null, playlist: id };
+        } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
       },
       // ---- settings backup & share (compatible with desktop & Android) ----
       settings_code: () => encodeSettings(this.config, VERSION),

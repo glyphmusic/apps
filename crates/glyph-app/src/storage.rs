@@ -695,14 +695,19 @@ pub fn playlist_set_cover(core: C, id: String, data: String) -> Res {
             return Ok(());
         }
     }
+    save_playlist_cover(core, &id, &bytes)
+}
+
+/// Keeps checked picture bytes as the cover of playlist `id`.
+pub(crate) fn save_playlist_cover(core: &Core, id: &str, bytes: &[u8]) -> Res {
     let dir = glyph_core::paths::data_dir().join("playlist-covers");
     std::fs::create_dir_all(&dir).map_err(err)?;
     // New name per change: the webview caches pictures by address.
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let path = dir.join(format!("{id}-{stamp}.{}", glyph_core::sync::image_ext(&bytes)));
-    std::fs::write(&path, &bytes).map_err(err)?;
-    let old = core.st().library.playlist(&id).and_then(|p| p.cover.clone());
-    lib(&core, |l| l.set_playlist_cover(&id, Some(path.display().to_string())));
+    let path = dir.join(format!("{id}-{stamp}.{}", glyph_core::sync::image_ext(bytes)));
+    std::fs::write(&path, bytes).map_err(err)?;
+    let old = core.st().library.playlist(id).and_then(|p| p.cover.clone());
+    lib(core, |l| l.set_playlist_cover(id, Some(path.display().to_string())));
     if let Some(old) = old {
         let _ = std::fs::remove_file(old);
     }
@@ -1054,6 +1059,12 @@ pub fn is_offline() -> bool {
         Some(online) => !online,
         None => OFFLINE.load(Ordering::Relaxed),
     }
+}
+
+/// Offline for longer than a network switch takes. Songs are only refused
+/// then: before, starting one waits for the network (`Core::load_current`).
+pub fn is_offline_for_good() -> bool {
+    is_offline() && !glyph_core::connectivity::just_lost()
 }
 
 /// Applies a platform connectivity transition right away instead of waiting

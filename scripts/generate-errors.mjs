@@ -341,6 +341,7 @@ function renderTs() {
   lines.push("    case \"toast.no_source\": return ERROR_CODES.GX_SRC_001;");
   lines.push("    case \"toast.not_on_youtube\": return ERROR_CODES.GX_SRC_002;");
   lines.push("    case \"toast.youtube_failed\": return ERROR_CODES.GX_SRC_003;");
+  lines.push("    case \"toast.server_song_down\": return ERROR_CODES.GX_SRV_009;");
   lines.push("    case \"toast.resolve_error\": return ERROR_CODES.GX_SRC_004;");
   lines.push("    case \"toast.radio_error\": return ERROR_CODES.GX_SRC_014;");
   lines.push("    case \"toast.radio_empty\": return ERROR_CODES.GX_SRC_015;");

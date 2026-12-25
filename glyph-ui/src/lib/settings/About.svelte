@@ -267,7 +267,9 @@
   .links { padding: 20px 0 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .pwa-ok { height: 30px; padding: 0 11px; border-radius: 999px; background: rgba(255, 255, 255, .07); display: inline-flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .86); }
   .man { padding: 12px 0; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
-  .re-box { padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); display: flex; flex-direction: column; gap: 8px; }
+  /* The open list belongs to its row: no hairline behind its round corners. */
+  .col :global(.rows > .srow:has(+ .re-box)) { border-bottom-color: transparent; }
+  .re-box { margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); display: flex; flex-direction: column; gap: 8px; }
   .re-empty { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); padding: 4px 2px; }
   .re-head { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
   .re-act { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .8); transition: background-color .12s; }

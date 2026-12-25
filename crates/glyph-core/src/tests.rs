@@ -495,6 +495,54 @@ async fn live_benchmark_download_preparing_and_total_speed() {
     std::env::remove_var("GLYPH_CACHE_DIR");
 }
 
+/// r-dlp and yt-dlp are optional downloads and phones have neither, so
+/// "Local" must not leave YouTube songs unplayable while the server has them.
+#[tokio::test]
+async fn local_youtube_without_an_extractor_asks_the_server() {
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let _g = paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    std::env::set_var("GLYPH_DATA_DIR", dir.path().join("data"));
+    std::env::set_var("GLYPH_CACHE_DIR", dir.path().join("cache"));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let song = dedupe::test_track(ProviderId::YouTube, "abcdefghijk", "Song", "Artist", Some(200_000));
+    let answer = serde_json::json!({"matched":song,"source":{"kind":"stream","provider":"youtube","url":"/v1/audio/youtube/abcdefghijk"},"confidence":1.0}).to_string();
+    let resolves = Arc::new(AtomicUsize::new(0));
+    let seen = resolves.clone();
+    std::thread::spawn(move || for socket in listener.incoming() {
+        let Ok(mut socket) = socket else { return };
+        let mut request = [0; 8192];
+        let n = socket.read(&mut request).unwrap_or(0);
+        let body = if request[..n].starts_with(b"POST /v1/resolve") {
+            seen.fetch_add(1, Ordering::SeqCst);
+            answer.clone()
+        } else {
+            serde_json::json!({"server_version":"test","protocol_version":1,"providers":["youtube"]}).to_string()
+        };
+        let _ = write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    });
+    let mut config = Config::default();
+    config.server_url = base.clone();
+    config.providers.youtube_mode = crate::config::YouTubeMode::Local;
+    let backend = Backend::new(config.clone()).await.unwrap();
+    let _session = account::test_access(&base, "valid");
+    let played = backend.cur().resolve(&song).await.unwrap().unwrap();
+    assert!(matches!(played.source, PlaybackSource::Stream { url, .. } if url.ends_with("/v1/audio/youtube/abcdefghijk")));
+    assert_eq!(resolves.load(Ordering::SeqCst), 1);
+
+    // Local mode promises that nothing goes through the server.
+    config.providers.local_search = true;
+    config.taste.server_collab = false;
+    let backend = Backend::new(config).await.unwrap();
+    let error = backend.cur().resolve(&song).await.err().unwrap();
+    assert_eq!(error.to_string(), ERR_YOUTUBE_FAILED);
+    assert_eq!(resolves.load(Ordering::SeqCst), 1);
+    std::env::remove_var("GLYPH_DATA_DIR");
+    std::env::remove_var("GLYPH_CACHE_DIR");
+}
+
 #[test]
 fn prepared_sources_never_mix_two_uploads_of_a_song() {
     let upload = |id: &str, title: &str| dedupe::test_track(ProviderId::YouTube, id, title, "Artist", Some(200_000));

@@ -1419,6 +1419,26 @@ impl ServerClient {
         self.import_with_options(url, progress, None).await
     }
 
+    /// A list of up to 100 songs; `None`: it is longer, so this device reads it.
+    /// One quick request: when it fails, the app reads the list itself.
+    pub async fn import_first_page(&self, url: &str) -> Result<Option<ImportResponse>> {
+        #[derive(serde::Deserialize)]
+        struct Page {
+            #[serde(flatten)]
+            list: ImportResponse,
+            next_offset: Option<usize>,
+        }
+        let request = self.member_request(self.post("/v1/import/spotify")).await
+            .timeout(Duration::from_secs(25)).json(&serde_json::json!({"url": url, "offset": 0}));
+        let answer: Result<serde_json::Value> = async { Ok(Self::check(request.send().await?).await?.json().await?) }.await;
+        let value = answer.inspect_err(|e| self.note_import_rate_limit(e))?;
+        // Old servers cut the list at 100 songs without saying so.
+        let silent = value.get("next_offset").is_none();
+        let page: Page = serde_json::from_value(value)?;
+        let long = page.next_offset.is_some() || (silent && page.list.tracks.len() >= 100);
+        Ok((!long).then_some(page.list))
+    }
+
     pub async fn import_with_options(
         &self,
         url: &str,

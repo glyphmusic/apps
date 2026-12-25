@@ -1692,7 +1692,7 @@ pub async fn account_recovery(core: C<'_>) -> Res<String> {
 
 /// Admin API paths the dashboard may call (`/admin/v1/<path>`).
 fn admin_path_ok(path: &str) -> bool {
-    const ROOTS: &[&str] = &["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "grace", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "supporters", "badges"];
+    const ROOTS: &[&str] = &["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "grace", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "supporters", "badges", "announcements"];
     let root = path.split('?').next().unwrap_or("");
     path.len() <= 200
         && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./?=&@%".contains(&b))

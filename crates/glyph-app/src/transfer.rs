@@ -215,7 +215,38 @@ fn save_tracks(
         }
     };
     core.library_changed();
+    // Songs added to a playlist of your own leave its picture alone.
+    if playlist_id != Some(id.as_str()) {
+        fetch_cover(core, id.clone(), None, origin.map(str::to_string));
+    }
     Saved { id, name: pname, added, summary }
+}
+
+/// Gives an imported playlist the picture it has at its service, in the
+/// background (`known`: the picture's address, else it is looked up behind
+/// `link`). A playlist that has a picture keeps it.
+fn fetch_cover(core: &Arc<Core>, id: String, known: Option<String>, link: Option<String>) {
+    /// A big transfer brings many lists: a few pictures at a time.
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let bare = |core: &Core| core.st().library.playlist(&id).is_some_and(|p| p.cover.is_none());
+    if (known.is_none() && link.is_none()) || !bare(core) {
+        return;
+    }
+    let Some(b) = core.backend() else { return };
+    let core = core.clone();
+    crate::rt::spawn(async move {
+        let Ok(_slot) = SLOTS.acquire().await else { return };
+        match b.import_cover(known, link).await {
+            // Deleted or given a picture meanwhile: leave it.
+            Ok(bytes) if core.st().library.playlist(&id).is_some_and(|p| p.cover.is_none()) => {
+                if let Err(e) = crate::storage::save_playlist_cover(&core, &id, &bytes) {
+                    tracing::warn!(error = %e, "imported playlist cover");
+                }
+            }
+            Ok(_) => {}
+            Err(e) => tracing::debug!(error = %e, "imported playlist has no cover"),
+        }
+    });
 }
 
 /// Reads a link or file, matches every song and saves the list into
@@ -241,13 +272,16 @@ async fn import_and_save(
     let drain = crate::rt::spawn(async move {
         let mut last = Instant::now() - PROGRESS_EMIT_MIN;
         let mut last_phase = "";
+        // A long list is read by this device: the dialog says so until the end.
+        let mut device = false;
         while let Some(p) = rx.recv().await {
+            device |= p.label == glyph_core::import::keyless::DEVICE_LABEL;
             let phase = if p.label.contains("reading") { "reading" } else { "matching" };
             let boundary = phase != last_phase || p.done == 0 || (p.total > 0 && p.done >= p.total);
             if boundary || last.elapsed() >= PROGRESS_EMIT_MIN {
                 last = Instant::now();
                 last_phase = phase;
-                c2.emit("import_progress", json!({ "done": p.done, "total": p.total, "phase": phase }));
+                c2.emit("import_progress", json!({ "done": p.done, "total": p.total, "phase": phase, "device": device }));
             }
         }
     });
@@ -1216,6 +1250,9 @@ fn on_event(core: &Arc<Core>, tr: &Transfer, ev: MigrationEvent) {
     }
     if let Some((collection, result, target, draft_key)) = apply_args {
         let applied = apply_migrated(core, &collection, result, target.as_ref());
+        if let Some(pid) = applied.playlist_id.as_ref().filter(|pid| !matches!(&target, Some(MigrateTarget::Playlist { id }) if id == *pid)) {
+            fetch_cover(core, pid.clone(), collection.cover.clone(), collection.origin.clone());
+        }
         let snap = {
             let mut g = tr.lock();
             if let Some(run) = g.run.as_mut() {

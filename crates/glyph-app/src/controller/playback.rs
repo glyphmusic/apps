@@ -47,7 +47,7 @@ impl Core {
             return;
         }
         let hide_explicit = self.st().config.audio.hide_explicit;
-        let offline = crate::storage::is_offline();
+        let offline = crate::storage::is_offline_for_good();
         let relaxed = crate::account::controlling(self) || crate::jam::remote_on();
         let keep: Vec<bool> = tracks
             .iter()
@@ -113,7 +113,7 @@ impl Core {
     /// dealt, the first song included.
     pub fn play_shuffled(self: &Arc<Self>, tracks: Vec<Track>, context: Option<String>, from: PlayFrom) {
         let hide_explicit = self.st().config.audio.hide_explicit;
-        let offline = crate::storage::is_offline();
+        let offline = crate::storage::is_offline_for_good();
         let relaxed = crate::account::controlling(self) || crate::jam::remote_on();
         let tracks: Vec<Track> = tracks
             .into_iter()
@@ -352,6 +352,12 @@ impl Core {
                 r = backend.resolve(&track).await;
             }
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, success = r.is_ok(), "playback: source resolved");
+            // While the server or its Companion is out, "nothing found" says
+            // nothing about the song.
+            let outage = glyph_core::outage::companion_out() || glyph_core::outage::switched();
+            if outage && matches!(r, Ok(None)) {
+                r = Err(anyhow::anyhow!(glyph_core::ERR_YOUTUBE_FAILED));
+            }
             {
                 let mut st = core.st();
                 if st.playback_seq != seq {
@@ -405,7 +411,10 @@ impl Core {
                 }
                 Err(e) => {
                     let e = e.to_string();
-                    if !transient_net_error(&e) && glyph_core::connectivity::platform_online() != Some(false) {
+                    // In an outage the next songs would fail too: stop here
+                    // instead of graying out and skipping the whole queue.
+                    let passing = outage || transient_net_error(&e);
+                    if !passing && glyph_core::connectivity::platform_online() != Some(false) {
                         let yt_only = core.st().config.providers.youtube_only;
                         let report_server = !yt_only && e == glyph_core::ERR_YOUTUBE_FAILED;
                         core.mark_unavailable(&track, report_server, Some("resolve_failed"));
@@ -419,7 +428,7 @@ impl Core {
                         st.hold_play = false;
                         st.player_stale = true;
                     }
-                    if transient_net_error(&e) || !core.skip_unplayable(Some(&e)) {
+                    if passing || !core.skip_unplayable(Some(&e)) {
                         let mut st = core.st();
                         if st.playback_seq != seq {
                             return;
@@ -429,7 +438,7 @@ impl Core {
                             p.stop();
                         }
                         drop(st);
-                        let (key, vars) = resolve_error(&e);
+                        let (key, vars) = if outage { ("toast.server_song_down", json!({ "e": e })) } else { resolve_error(&e) };
                         core.toast_vars(key, vars, "info");
                     } else {
                         tracing::warn!(error = %e, "playback: resolve failed, skipped");
@@ -723,7 +732,10 @@ impl Core {
                 st.error = Some(tagged.clone());
                 st.player_stale |= ended;
             }
-            self.toast_vars("toast.player_error", json!({ "e": tagged }), "info");
+            // The server or its Companion is out: say that, not "HTTP 502".
+            let down = matches!(err_code, codes::GX_SRV_009 | codes::GX_SRV_021 | codes::GX_CMP_005 | codes::GX_CMP_007);
+            let key = if down { "toast.server_song_down" } else { "toast.player_error" };
+            self.toast_vars(key, json!({ "e": tagged }), "info");
             self.emit_player();
             return;
         }
@@ -782,10 +794,13 @@ impl Core {
             // If the server refuses a refreshed YouTube link too, switch
             // once to the device's extractor. The backend only allows this
             // on the official server and when local playback is available.
+            // A link prepared before the Companion went out: YouTube already
+            // runs here, so this song only needs a new source (once).
+            let old_link = server_refused && st.stream_refresh_at.is_none() && glyph_core::outage::companion_out();
             let repeated = st.stream_refresh_at.is_some_and(|at| failed.position.saturating_sub(at) < Duration::from_secs(30));
             if server_refused || repeated {
                 if failed.is_preview || failed_track.source != glyph_protocol::ProviderId::YouTube
-                    || !backend.youtube_here_instead()
+                    || !(old_link || backend.youtube_here_instead())
                 {
                     return false;
                 }

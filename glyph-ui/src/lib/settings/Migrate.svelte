@@ -24,7 +24,9 @@
   import Select from "./Select.svelte";
   import Check from "./Check.svelte";
   import Spin from "./Spin.svelte";
+  import ResolverHint from "../components/ResolverHint.svelte";
   import { openUrl, readClipboard } from "./util";
+  import { onWeb } from "../web";
   import * as M from "./migrate-state.svelte";
   import { mg, migrateDrafts, SERVICES, serviceOf } from "./migrate-state.svelte";
   import type { ListKey } from "../api/types";
@@ -82,7 +84,7 @@
   let linkFound = $state<string | null>(null);
   let linkPasted = $state<[number, number]>([0, 0]);
   let linkBusy = $state(false);
-  let linkProg = $state<{ done: number; total: number; phase?: "reading" | "matching" }>({ done: 0, total: 0 });
+  let linkProg = $state<{ done: number; total: number; phase?: "reading" | "matching"; device?: boolean }>({ done: 0, total: 0 });
   let linkSeq = 0;
 
   $effect(() => backend().on("import_progress", (p) => (linkProg = p)));
@@ -458,12 +460,13 @@
                 {#if linkProg.total > 0}<span class="mono">{tf("migrate.songs_progress", { done: linkProg.done, total: linkProg.total, pct: lPct })}</span>{/if}
               </div>
               <div class="pbar sm"><div class="pfill" class:ind={linkProg.total === 0} style:width={linkProg.total > 0 ? `${lPct}%` : undefined}></div></div>
+              {#if linkProg.device}<div class="lst">{t("import.device")}</div>{/if}
             {:else if linkFound}
               <div class="lst ok"><Icon name="check" size={13} color="var(--accent)" /><span>{tf("dialog.playlist.link.found", { kind: linkFound })}</span></div>
             {:else if linkPasted[0] + linkPasted[1] > 0}
               <div class="lst ok"><Icon name="check" size={13} color="var(--accent)" /><span>{M.formatCounts(linkPasted[0], linkPasted[1])}</span></div>
             {:else if linkUrl.trim()}
-              <div class="lst">{t("import.unknown_link")}</div>
+              <div class="lst">{t(onWeb() ? "import.web_unknown" : "import.unknown_link")}</div>
             {/if}
           </div>
           <Row label={t("migrate.target")}>
@@ -481,6 +484,7 @@
             <Select value={linkTarget} options={linkDestOptions} onpick={pickLinkTarget} />
           </Row>
         </Rows>
+        <ResolverHint />
         <div class="foot end">
           <Button kind="primary" disabled={linkBusy || !linkUrl.trim()} onclick={importSingleLink}>{linkBusy ? t("dialog.importing") : t("dialog.import")}</Button>
         </div>
@@ -506,6 +510,7 @@
 
           {#if mg.overview}
             <div class="col">
+              {#if app.compact}<div class="chint">{t("migrate.choose.hint")}</div>{/if}
               {#if mainCols.length}
                 <div class="cl">
                   {#each mainCols as c (c.id)}{@render coll(c)}{/each}
@@ -737,7 +742,7 @@
   {@const hasDest = c.kind === "liked" || c.kind === "playlist"}
   {@const dest = mg.targets[c.id] ?? (c.kind === "liked" ? "liked" : "new")}
   <div class="cwrap">
-    <div class="cr" class:off={!on}>
+    <div class="cr" class:off={!on} class:to={hasDest}>
       <button class="ctog" onclick={() => M.toggle(c.id)}>
         <Check {on} />
         {#if c.cover}
@@ -754,7 +759,9 @@
       </button>
       {#if hasDest}
         <div class="dest" class:dim={!on}>
-          {#if on && (dest === "new" || isDraftValue(dest))}
+          {#if app.compact}
+            <Icon name="arrow-right" size={13} color="rgba(255,255,255,.45)" />
+          {:else if on && (dest === "new" || isDraftValue(dest))}
             <button
               class="renbtn"
               title={t("migrate.rename")}
@@ -764,7 +771,7 @@
               <Icon name="pencil" size={13} color={ICON} />
             </button>
           {/if}
-          <Select value={dest} label={targetLabelFor(c, dest)} options={targetOptions} onpick={(v) => pickTarget(c, v)} />
+          <Select value={dest} label={app.compact ? undefined : targetLabelFor(c, dest)} options={targetOptions} onpick={(v) => pickTarget(c, v)} />
         </div>
       {/if}
     </div>
@@ -843,9 +850,31 @@
   .thumb { flex: none; width: 34px; height: 34px; border-radius: 6px; object-fit: cover; background: rgba(255, 255, 255, .06); }
   .thumb.sm { width: 28px; height: 28px; border-radius: 5px; }
   .thumb.ph { display: grid; place-items: center; }
-  .dest { flex: none; display: flex; align-items: center; gap: 6px; transition: opacity .15s; }
+  .dest { flex: 0 1 auto; min-width: 0; max-width: 55%; display: flex; align-items: center; gap: 6px; transition: opacity .15s; }
+  /* A long list name is cut off instead of pushing the target over the row. */
+  .dest :global(.sel) { min-width: 0; }
+  .dest :global(.sel .btn > .sw) { flex: 0 1 auto; min-width: 0; }
+  .dest :global(.sel .btn > .sw .t) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Phones: one card per list. Cover, name, where it goes, and the check on the right. */
+  .chint { padding: 2px 4px 8px; font-size: calc(13.5px * var(--k)); line-height: 1.4; color: rgba(255, 255, 255, .6); }
+  :global(html.compact) .cl { gap: 8px; }
+  :global(html.compact) .cr { position: relative; padding: 0; border-radius: 14px; background: rgba(255, 255, 255, .055); }
+  :global(html.compact) .cr.off { background: rgba(255, 255, 255, .025); }
+  :global(html.compact) .ctog { min-height: 76px; padding: 12px 16px 12px 12px; gap: 14px; }
+  :global(html.compact) .ctog .thumb { width: 52px; height: 52px; border-radius: 8px; }
+  :global(html.compact) .cr.off .thumb { opacity: .45; }
+  :global(html.compact) .ctog > :global(.cb) { order: 9; margin-left: auto; width: 24px; height: 24px; border-radius: 8px; }
+  :global(html.compact) .cn { font-size: calc(15.5px * var(--k)); }
+  :global(html.compact) .cr.to .cn { align-self: flex-start; padding-top: 3px; }
+  :global(html.compact) .cr.to :is(.cc, .cx) { align-self: flex-start; margin-top: 5px; }
+  :global(html.compact) .dest { position: absolute; left: 78px; right: 56px; bottom: 6px; max-width: none; gap: 5px; pointer-events: none; }
+  :global(html.compact) .dest :global(.sel) { pointer-events: auto; }
+  :global(html.compact) .dest :global(.sel .btn) { min-height: 34px; padding: 0 8px 0 0; gap: 4px; background: transparent; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .62); }
+  :global(html.compact) .foot.big { flex-direction: column; align-items: stretch; gap: 14px; }
+  :global(html.compact) .foot.big > .fl { display: none; }
+  :global(html.compact) .foot.big > :global(button) { min-height: 50px; justify-content: center; font-size: calc(15px * var(--k)); }
   .dest.dim { opacity: .45; }
-  .renbtn { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; transition: background-color .12s; }
+  .renbtn { flex: none; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; transition: background-color .12s; }
   .renbtn:hover { background: rgba(255, 255, 255, .08); }
   .cn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13.5px * var(--k)); font-weight: 500; color: #fff; transition: color .15s; }
   .cn.off { color: rgba(255, 255, 255, .52); }

@@ -14,6 +14,7 @@
   const loadAddShared: LazyLoader = () => import("../overlays/AddShared.svelte");
   const loadWrongSongModal: LazyLoader = () => import("../overlays/WrongSongModal.svelte");
   const loadConfirmDialog: LazyLoader = () => import("../overlays/ConfirmDialog.svelte");
+  const loadAnnouncement: LazyLoader = () => import("../overlays/Announcement.svelte");
   const loadMcpApprove: LazyLoader = () => import("../overlays/McpApprove.svelte");
   const loadMiniPlayer: LazyLoader = () => import("../overlays/MiniPlayer.svelte");
   const loadNerdStats: LazyLoader = () => import("../overlays/NerdStats.svelte");
@@ -39,6 +40,7 @@
   // Everything that floats over the page: song / list menu, player control
   // menus, dialogs, the mini player, splash and the first-start tour.
   import { app } from "../state.svelte";
+  import { announcements } from "../announcements.svelte";
   import { audioFx } from "../audio-fx.svelte";
   import { isTauri } from "../api/backend";
   import { isWebMiniFallback } from "../web-mini.svelte";
@@ -91,6 +93,7 @@
 {#if jam.accept}<Lazy load={loadJamAccept} onfail={() => (jam.accept = null)} />{/if}
 {#if app.sharedPreview?.prompt}<Lazy load={loadShareAccept} onfail={() => { if (app.sharedPreview) app.sharedPreview.prompt = false; }} />{/if}
 {#if app.confirm}<Lazy load={loadConfirmDialog} onfail={() => (app.confirm = null)} />{/if}
+{#if announcements.queue.length && app.ready && !app.splash && !app.onboarding && !app.uiRefreshOpen && !app.autoPluginNotice}<Lazy load={loadAnnouncement} />{/if}
 {#if app.jamOpen}<Lazy load={loadJam} onfail={() => (app.jamOpen = false)} />{/if}
 {#if app.onboarding}<Lazy load={loadOnboarding} onfail={() => (app.onboarding = false)} />{/if}
 {#if app.featureGuide}<Lazy load={loadFeatureGuide} onfail={() => (app.featureGuide = false)} />{/if}

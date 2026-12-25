@@ -517,7 +517,7 @@ impl Core {
         if !self.allowed(t) {
             return false;
         }
-        !crate::storage::is_offline()
+        !crate::storage::is_offline_for_good()
             || crate::account::controlling(self)
             || crate::jam::remote_on()
             || crate::storage::available_offline(self, t)
@@ -525,7 +525,7 @@ impl Core {
 
     /// Offline and `t` is not saved: say so (it does not play).
     fn blocked_offline(&self, t: &Track) -> bool {
-        if crate::storage::is_offline() && !self.playable(t) && self.allowed(t) {
+        if crate::storage::is_offline_for_good() && !self.playable(t) && self.allowed(t) {
             self.toast_key("offline.unavailable", "info");
             return true;
         }

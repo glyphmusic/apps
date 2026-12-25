@@ -165,8 +165,16 @@ pub fn route_toggle_play(core: &Core) -> bool {
         return true;
     }
     // The new song is still being found: remember the wish instead.
-    if core.st().resolving {
-        rt().hold.fetch_xor(true, Ordering::Relaxed);
+    let resolving = {
+        let mut st = core.st();
+        if st.resolving {
+            // `route_pause` sets both wishes: flip them together, or the song
+            // stays paused after pause and play while it is being found.
+            st.hold_play = !rt().hold.fetch_xor(true, Ordering::Relaxed);
+        }
+        st.resolving
+    };
+    if resolving {
         core.emit_player();
         return true;
     }

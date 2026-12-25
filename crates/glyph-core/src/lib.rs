@@ -1203,15 +1203,21 @@ impl Backend {
 
     /// The server could not stream `track` (its Companion is off or refused
     /// it): YouTube moves to this device for a while and the song is looked
-    /// up again, so it plays from here. `false` when it cannot (not the
-    /// official server, or no YouTube on this device).
+    /// up again, so it plays from here: with r-dlp or yt-dlp, else in the
+    /// YouTube player. `false` when it cannot (not the official server, or
+    /// YouTube switched off) or already did.
     pub fn youtube_here_instead(&self) -> bool {
         if self.account().is_none() { return false; }
         let inner = self.cur();
         let Some(server) = inner.live_server() else { return false };
-        let here = inner.config.providers.enabled.contains(&glyph_protocol::ProviderId::YouTube)
-            && inner.providers.youtube.as_ref().is_some_and(|y| y.local().is_some());
-        here && !inner.local_youtube_on() && crate::outage::move_youtube_here(server.base_url())
+        if !inner.config.providers.enabled.contains(&glyph_protocol::ProviderId::YouTube) || crate::outage::companion_out() {
+            return false;
+        }
+        if inner.youtube_ready() {
+            !inner.local_youtube_on() && crate::outage::move_youtube_here(server.base_url())
+        } else {
+            crate::outage::move_youtube_to_player(server.base_url())
+        }
     }
 
     /// Resolves one exact candidate `(source, id)` directly (for 30-second

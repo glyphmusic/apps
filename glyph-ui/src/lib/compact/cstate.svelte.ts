@@ -1,5 +1,6 @@
 import { smart } from "../smart-library.svelte";
 import { app } from "../state.svelte";
+import { announcements, dismissAnnouncement } from "../announcements.svelte";
 import { collab } from "../collab.svelte";
 import { jam } from "../jam.svelte";
 import { fx, haptic, holdMenu, suspendBackground } from "../ui.svelte";
@@ -507,6 +508,7 @@ export function settingsBack() {
 /** Handles Android hardware/gesture back before backgrounding the activity. */
 export function installAndroidBack() {
   (window as unknown as { __glyphBack?: () => boolean }).__glyphBack = () => {
+    if (announcements.open) { dismissAnnouncement(); return true; }
     if (phone.coverPreview) { phone.coverPreview = null; return true; }
     if (phone.profilePreview) { phone.profilePreview = null; return true; }
     if (setup.back) { if (crop.dlg) cancelCrop(); else setup.back(); return true; }

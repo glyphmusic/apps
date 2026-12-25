@@ -3,7 +3,7 @@
 // updates, logs and handing out the role stay with the owner's password.
 // Same list as `admin_path_ok` in crates/glyph-app/src/account.rs.
 
-const ROOTS = ["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "grace", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "badges"];
+const ROOTS = ["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "grace", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "badges", "announcements"];
 
 /** Admin API paths the dashboard may call. */
 export function adminPathOk(path: string): boolean {
@@ -27,6 +27,11 @@ export interface AdminBadge {
   builtin?: boolean;
   order?: number;
 }
+
+/** A message every app shows as a dialog; kept ones until `until` (ISO time). */
+export interface KeptAnnouncement { id: string; title?: string; text: string; at: string; until: string }
+/** `sent`: open apps that got the message just sent. */
+export interface AnnouncementsResponse { sent?: number | null; announcements: KeptAnnouncement[] }
 
 export interface AdminMe { owner: boolean; handle?: string | null; keys: boolean; updates: boolean; roles: boolean }
 

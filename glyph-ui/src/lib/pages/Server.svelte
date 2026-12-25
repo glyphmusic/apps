@@ -32,11 +32,12 @@
   import Trend from "./server/Trend.svelte";
   import StayDetails from "./server/StayDetails.svelte";
   import AccessDialog from "./server/AccessDialog.svelte";
+  import Messages from "./server/Messages.svelte";
   import { stayedFor, stayShare } from "../admin/retention";
   import { admin, adminCall, ADMIN_SUBS, ADMIN_TITLES, type AdminSub } from "../admin/admin.svelte";
   import {
     fmtBytes, OTHER, SERIES,
-    type AccessAsk, type ActiveBlock, type AdminAccount, type AdminBadge, type AdminAccountRow, type AdminDevice, type AdminJam, type AppRelease, type Ban, type BanRequest, type BlockReason, type CloudflarePlan, type CompanionStatus, type DayStats, type Grace, type GraceRequest, type Limits, type ServerStats, type ServerStatus, type Slice,
+    type AccessAsk, type ActiveBlock, type AdminAccount, type AdminBadge, type AdminAccountRow, type AdminDevice, type AdminJam, type AnnouncementsResponse, type AppRelease, type KeptAnnouncement, type Ban, type BanRequest, type BlockReason, type CloudflarePlan, type CompanionStatus, type DayStats, type Grace, type GraceRequest, type Limits, type ServerStats, type ServerStatus, type Slice,
   } from "../admin/api";
 
   type Metric = "accounts" | "active" | "space";
@@ -59,6 +60,8 @@
   /** Device limit of accounts without their own. */
   let devices = $state<number | null>(null);
   let devicesDraft = $state<number | null>(null);
+  /** Messages to every app kept for people who open Glyph later; `null` = this server cannot send any. */
+  let kept = $state<KeptAnnouncement[] | null>(null);
   /** Open ban / exception dialog. */
   let ask = $state<AccessAsk | null>(null);
   /** Details behind an overview card. */
@@ -124,6 +127,8 @@
       adminCall<{ releases: AppRelease[] }>("GET", "app-releases").then((r) => { releases = r.releases ?? []; }, () => { releases = []; }),
       // Older servers have no badge list: the four built-in badges then.
       adminCall<AdminBadge[]>("GET", "badges").then((b) => { badgeList = Array.isArray(b) ? b : null; }, () => { badgeList = null; }),
+      // Only servers connected to a status service can send messages.
+      adminCall<AnnouncementsResponse>("GET", "announcements").then((r) => { kept = r.announcements ?? []; }, (e) => { if (["not_supported", "not_found"].includes((e as Error).message)) kept = null; else kept ??= []; }),
     ];
     try {
       stats = await adminCall<ServerStats>("GET", "stats");
@@ -141,7 +146,7 @@
 
   const sub = $derived(admin.sub);
   const sections: AdminSub[] = ["", ...ADMIN_SUBS];
-  const sectionOptions = $derived(sections.filter((s) => s !== "badges" || badgeList).map(value => ({
+  const sectionOptions = $derived(sections.filter((s) => (s !== "badges" || badgeList) && (s !== "messages" || kept)).map(value => ({
     value, label: t(value ? ADMIN_TITLES[value] : "sp.sub.overview"),
   })));
   // Phones: the tabs scroll sideways; keep the open one in sight.
@@ -1299,6 +1304,8 @@
     </div>
   {:else if stats && sub === "badges"}
     {#if badgeList}{@render badgesCard(badgeList)}{/if}
+  {:else if stats && sub === "messages"}
+    {#if kept}<Messages bind:kept {busy} {act} />{/if}
   {:else if stats && sub === "settings"}
     <!-- ---- all settings -->
     {#if limits}

@@ -330,9 +330,8 @@ async fn run(core: &Arc<Core>, ask: Ask) {
         Plan::Resume => {
             let has_song = core.st().current.is_some();
             if has_song {
-                if !core.player_state().is_some_and(|s| matches!(s.status, glyph_audio::Status::Playing)) {
-                    core.toggle_play();
-                }
+                // Also "play" on headphones after Glyph was closed.
+                core.media_play();
                 return;
             }
             let liked = core.st().library.liked.clone();

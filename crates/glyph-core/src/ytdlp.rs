@@ -624,6 +624,12 @@ impl YtDlp {
         Some(Self { bin, rdlp, js, native })
     }
 
+    /// A program that can fetch audio is installed. Without one only the
+    /// search works here (r-dlp is an optional download).
+    pub fn ready(&self) -> bool {
+        self.bin.is_some() || self.rdlp.is_some()
+    }
+
     fn bin(&self) -> Result<&Path> {
         self.bin.as_deref().ok_or_else(|| anyhow!("yt-dlp is not installed"))
     }

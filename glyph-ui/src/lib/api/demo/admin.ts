@@ -4,6 +4,7 @@
 //   admin_call { method: "GET"|"POST"|"PUT", path, body? } -> the admin API's JSON
 //     (`/admin/v1/<path>`); errors: not_admin, owner_only, bad_request: <why>
 import type { DemoHandler } from "../demo";
+import { receiveAnnouncements } from "../../announcements.svelte";
 
 const DAY = 86_400_000;
 export const demoAccountHandles = ["mira", "jonas_beats", "lena", "theo", "kaito", "sam", "noor", "felix", "ava", "rio", "juno", "pia"];
@@ -96,9 +97,20 @@ function account(handle: string) {
   };
 }
 
+let announcements: { id: string; title: string; text: string; at: string; until: string }[] = [];
+
 const call: DemoHandler = (_ctx, a) => {
   const path = String(a.path ?? "");
   const [root, q] = path.split("?");
+  if (root === "announcements" || root === "announcements/remove") {
+    const b = (a.body ?? {}) as { id?: string; title?: string; text?: string; keep?: boolean; days?: number };
+    if (a.method !== "POST") return { announcements };
+    if (b.id) { announcements = announcements.filter((x) => x.id !== b.id); return { announcements }; }
+    const item = { id: `demo-${Date.now()}`, title: b.title ?? "", text: b.text ?? "", at: new Date().toISOString() };
+    if (b.keep) announcements = [{ ...item, until: new Date(Date.now() + (b.days ?? 30) * DAY).toISOString() }, ...announcements];
+    receiveAnnouncements([item]);
+    return { sent: 12, announcements };
+  }
   const sum = accounts.reduce((n, x) => n + x.sync_bytes, 0);
   if (root === "me") return { owner: false, handle: "demo", keys: false, updates: false, roles: false };
   if (root === "stats") {

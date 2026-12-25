@@ -279,6 +279,13 @@ export interface WebAccountHost {
   onAfterAccountSwitch?: (nextAccountId: string | null, signOut: boolean) => void;
 }
 
+/** The same rules as the apps (glyph-core password_problem). The server only
+ *  sees a derived key, so it cannot check the length. */
+function checkNewPassword(pw: string) {
+  if ([...pw].length < 10) throw new Error("password_too_short");
+  if (new TextEncoder().encode(pw).length > 256) throw new Error("password_too_long");
+}
+
 export class WebAccountManager {
   private session: StoredAccountSession | null;
   private devices: DeviceInfo[] = [];
@@ -1703,6 +1710,7 @@ export class WebAccountManager {
         const platform = detectPlatform();
 
         if (create) {
+          checkNewPassword(password);
           const salt = b64url(randomBytes(16));
           const key = await deriveLoginKey(password, salt);
           const reg = await server.passwordRegister({ handle, salt, key, device_name, platform });
@@ -1745,7 +1753,8 @@ export class WebAccountManager {
         if (!this.session) throw new Error("signed_out");
         const token = await this.validToken();
         const currentPassword = String(a.current_password ?? "");
-        const newPassword = String(a.new_password ?? "");
+        const newPassword = String(a.password ?? "");
+        checkNewPassword(newPassword);
         const handle = this.session.account.handle;
         const accountId = this.session.account.id;
 

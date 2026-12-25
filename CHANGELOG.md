@@ -1,3 +1,24 @@
+## 0.21.4 - 2026-12-25
+
+- YouTube songs no longer stop in the middle with GX-SRC-003 when the server has a short problem and neither r-dlp nor yt-dlp is installed. Before, Glyph switched YouTube to this device for ten minutes, where it could not play at all.
+- YouTube set to "Local" plays again on phones and on computers without r-dlp and yt-dlp: when this device cannot get a song, the Glyph server tries. In local mode on a computer everything still stays on this device.
+- Switching between Wi-Fi and mobile data no longer stops the music with "not available offline" (GX-PLAY-015). Glyph waits for the connection and goes on with the next song.
+- Music keeps playing while the YouTube part of the Glyph server is down, also on phones and on computers without r-dlp and yt-dlp: songs then play in the YouTube player or from free sources, and go back to the server by themselves. Before, they stopped with GX-SRV-021 or played for only 30 seconds.
+- During such an outage Glyph says in plain words what is wrong, and no longer skips through the queue or grays out songs that are fine.
+- When the server is busy for a moment, the song waits and goes on instead of stopping.
+- The Glyph team can send a message to every app. It opens as a dialog, right away or the next time you open Glyph, and only once per device. Server admins write it under Server > Messages.
+- Spotify playlists with 100 songs or more can be imported again. Lists of up to 100 songs come from the Glyph server. Longer ones are read by your device: Glyph says so, as that can take a little longer. This also works while the server cannot be reached.
+- Imported playlists and albums bring their cover along, from links and from "Transfer music" (Spotify, Apple Music, Deezer, SoundCloud, YouTube, Bandcamp). Lists without a cover of their own keep the one Glyph makes of their songs, and a cover you picked yourself stays.
+- When an import fails, Glyph shows the real reason instead of a server error.
+- Albums imported from Apple Music keep their name and artist.
+- Importing on a computer without r-dlp and yt-dlp now says that one of them is missing and installs it with a click. They are no longer part of the app download.
+- Web player: playlist links from Spotify, Apple Music, Deezer, YouTube, SoundCloud and Last.fm can be imported, with up to 100 songs per playlist. For longer lists it points to the app.
+- Web player: creating an account with a password that is too short or too long now says so.
+- Transfer music on phones: choosing lists is easier to read. Every list is one card with its cover, its name and where it goes, and long names no longer run out of the screen.
+- Settings, About: the open list of recent errors keeps a gap to the edge of its card, and no line sticks out at its corners.
+- Play on headphones, the lock screen or a media key no longer pauses the song again when it is pressed twice or while the song still loads. Pause works while a song loads, too.
+- There is still no macOS version of this update. Glyph on a Mac keeps working and stays on the version it has.
+
 ## 0.21.3 - 2026-12-24
 
 - "Recommended" below your playlists and the suggestions in "Add songs" show up faster, above all for playlists with lesser-known artists. One slow answer no longer holds back the rest, and coming back to a playlist shows them at once.

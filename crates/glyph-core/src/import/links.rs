@@ -217,7 +217,7 @@ fn collect_apple_songs(v: &Value, out: &mut Vec<Track>, seen: &mut std::collecti
     }
 }
 
-async fn fetch_page(http: &reqwest::Client, url: &str) -> Result<String> {
+pub(super) async fn fetch_page(http: &reqwest::Client, url: &str) -> Result<String> {
     let resp = http
         .get(url)
         .header(reqwest::header::USER_AGENT, "Mozilla/5.0 (compatible; Glyph music app)")
@@ -235,14 +235,18 @@ async fn fetch_page(http: &reqwest::Client, url: &str) -> Result<String> {
 /// Name and songs of a public Apple Music playlist or album.
 pub async fn apple_music(http: &reqwest::Client, url: &str) -> Result<(String, Vec<Track>)> {
     let html = fetch_page(http, url).await?;
-    let rows = parse_apple_server_data(&html);
-    let ld = parse_json_ld(&html, "apple");
-    match (ld, rows) {
-        (Some((name, _)), rows) if !rows.is_empty() => Ok((name, rows)),
-        (Some(found), _) => Ok(found),
-        (None, rows) if !rows.is_empty() => Ok(("Apple Music".into(), rows)),
-        _ => Err(anyhow!("no song list found on this Apple Music page (only public playlists and albums work)")),
+    let mut rows = parse_apple_server_data(&html);
+    if rows.is_empty() {
+        return parse_json_ld(&html, "apple")
+            .ok_or_else(|| anyhow!("no song list found on this Apple Music page (only public playlists and albums work)"));
     }
+    let meta = json_ld_blocks(&html).into_iter().find(|v| matches!(v["@type"].as_str(), Some("MusicPlaylist") | Some("MusicAlbum"))).unwrap_or_default();
+    // Album rows name an artist only when it differs from the album's.
+    let by = names(&meta["byArtist"]);
+    if !by.is_empty() {
+        rows.iter_mut().filter(|r| r.artist == "Unknown").for_each(|r| r.artist = by.clone());
+    }
+    Ok((meta["name"].as_str().unwrap_or("Apple Music").to_string(), rows))
 }
 
 /// Name and songs of a Bandcamp album or track page.

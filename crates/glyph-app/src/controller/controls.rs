@@ -117,6 +117,10 @@ impl Core {
                     if cand.as_ref().is_some_and(&ok) {
                         next = cand;
                     }
+                } else if !crate::storage::is_offline_for_good() {
+                    // Only a network switch so far: go on as usual, starting
+                    // the song waits for the network.
+                    next = if auto { st.queue.next().cloned() } else { st.queue.skip_next().cloned() };
                 } else {
                     // Keep the rest of the queue intact instead of skipping over all online songs.
                     offline_blocked = if auto { st.queue.next().cloned() } else { st.queue.skip_next().cloned() };
@@ -411,6 +415,30 @@ impl Core {
             }
         }
         self.emit_player();
+    }
+
+    /// "Play" from headphones, the lock screen or a media key. Never flips:
+    /// a second press while the song still loads must not pause it again.
+    pub fn media_play(self: &Arc<Self>) {
+        let status = self.playback_status_str();
+        if status == "playing" {
+            return;
+        }
+        let nothing_loaded = self.st().current.is_none();
+        if nothing_loaded && status != "loading" && !crate::account::controlling(self) {
+            // Starts the songs played lately.
+            self.toggle_play();
+        } else {
+            self.resume();
+        }
+    }
+
+    /// "Pause" from headphones, the lock screen or a media key, also while
+    /// the song still loads. Never starts anything.
+    pub fn media_pause(self: &Arc<Self>) {
+        if matches!(self.playback_status_str(), "playing" | "loading") {
+            self.pause();
+        }
     }
 
     /// Play button with nothing loaded: the songs played lately, from the last one.

@@ -991,8 +991,9 @@ export interface BackendEvents {
   plugin_lyrics_reset: null;
   /** An import saved a playlist: open it. */
   open_playlist: string;
-  /** Reading a link / file: songs read or matched so far (0/0 when done). */
-  import_progress: { done: number; total: number; phase?: "reading" | "matching" };
+  /** Reading a link / file: songs read or matched so far (0/0 when done).
+   *  `device`: a list of more than 100 songs, read by this device (slower). */
+  import_progress: { done: number; total: number; phase?: "reading" | "matching"; device?: boolean };
   /** Real-time progress snapshot of a running/finished library transfer. */
   migrate_progress: import("../settings/types").MigrateProgress;
   /** AI assistants waiting for the user's yes or no (relay mode). */

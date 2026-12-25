@@ -359,16 +359,8 @@ impl Host for AndroidHost {
         };
         for ev in events {
             match ev {
-                MediaKeyEvent::Play => {
-                    if core.playback_status_str() != "playing" {
-                        core.toggle_play();
-                    }
-                }
-                MediaKeyEvent::Pause => {
-                    if core.playback_status_str() == "playing" {
-                        core.toggle_play();
-                    }
-                }
+                MediaKeyEvent::Play => core.media_play(),
+                MediaKeyEvent::Pause => core.media_pause(),
                 MediaKeyEvent::Toggle => core.toggle_play(),
                 MediaKeyEvent::Next => core.next(false),
                 MediaKeyEvent::Previous => core.previous(),

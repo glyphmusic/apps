@@ -55,10 +55,10 @@ const STATUS_CHECK_CODES = new Set([
   "GX-NET-002", "GX-NET-003", "GX-NET-004", "GX-NET-005",
   "GX-NET-007", "GX-NET-008", "GX-NET-010", "GX-WEB-002",
 ]);
-const STATUS_CHECK_TOAST_KEY = /offline|server_out|unreachable|web_server_failed|stream_error|player_error|search_error|radio_error/;
+const STATUS_CHECK_TOAST_KEY = /offline|server_out|server_song_down|unreachable|web_server_failed|stream_error|player_error|search_error|radio_error/;
 
 /** Backend toast keys that tell about a problem: phones show these too. */
-const PROBLEM_KEY = /fail|error|not_allowed|unsupported|offline|gone|blocked|no_source|empty|taken_over|knock|invalid|denied|unreachable|full|limit/;
+const PROBLEM_KEY = /fail|error|not_allowed|unsupported|offline|gone|blocked|no_source|empty|taken_over|knock|invalid|denied|unreachable|full|limit|server_song_down/;
 
 const HISTORY_CAP = 20;
 const TAB_ROOTS = new Set<string>(["home", "search", "library"]);
@@ -407,6 +407,7 @@ class App {
         }
       }
       const next = { ...this.player, ...p };
+      if (next.preview && !this.player.preview) this.explainPreview();
       this.setPlayer(next, p);
       this.searchController.tickSearchPick(next);
       for (const fn of this.backendPlayerListeners) fn(next.status);
@@ -2011,6 +2012,19 @@ class App {
       this.openListView({ kind: "album", title: r.name ?? "", artist: "", tracks: r.tracks ?? [], playlistSource: r.author ? importedSource(r.link) : undefined });
       this.sharedPreview = { code: r.code, link: r.link ?? "", author: r.author ?? null, name: r.name ?? "", prompt: true };
     }
+  }
+
+  private previewExplainedAt = -Infinity;
+  /** A 30-second preview instead of the song because the Companion is down:
+   *  say why, once in a while (not for every song of a queue). */
+  private explainPreview() {
+    if (performance.now() - this.previewExplainedAt < 10 * 60_000) return;
+    void import("./play-mode.svelte").then(({ reportedDown }) => {
+      const down = reportedDown();
+      if (!down.companion && !down.server) return;
+      this.previewExplainedAt = performance.now();
+      this.toastInfo(t("toast.preview_outage"));
+    });
   }
 
   // ---- home, lyrics ----

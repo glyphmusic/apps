@@ -611,16 +611,8 @@ pub fn tick(core: &Arc<Core>) {
     let keys: Vec<MediaKeyEvent> = DESK.with(|d| d.borrow().media_rx.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default());
     for k in keys {
         match k {
-            MediaKeyEvent::Play => {
-                if core.player_dto().status != "playing" {
-                    core.toggle_play();
-                }
-            }
-            MediaKeyEvent::Pause => {
-                if core.player_dto().status == "playing" {
-                    core.toggle_play();
-                }
-            }
+            MediaKeyEvent::Play => core.media_play(),
+            MediaKeyEvent::Pause => core.media_pause(),
             MediaKeyEvent::Toggle => core.toggle_play(),
             MediaKeyEvent::Next => core.next(false),
             MediaKeyEvent::Previous => core.previous(),

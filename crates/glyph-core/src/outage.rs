@@ -34,6 +34,9 @@ const NO_INTERNET_SAME: Duration = Duration::from_secs(300);
 /// After a 403 on a YouTube call: how long YouTube runs on this device
 /// before the server is asked again.
 pub const COMPANION_RETRY: Duration = Duration::from_secs(600);
+/// The same without r-dlp and yt-dlp: the YouTube player is only a stopgap,
+/// so the server is asked again sooner.
+const PLAYER_RETRY: Duration = Duration::from_secs(120);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 /// Independent operators, so one of them being down is no false alarm.
 const PROBES: [&str; 3] = [
@@ -104,8 +107,18 @@ pub fn note_companion(base: &str, error: &anyhow::Error) -> bool {
 /// off or refused it): YouTube runs on this device for [`COMPANION_RETRY`].
 /// Returns `true` when it did.
 pub fn move_youtube_here(base: &str) -> bool {
+    move_youtube(base, COMPANION_RETRY)
+}
+
+/// Like [`move_youtube_here`] on a device that has no extractor: YouTube
+/// songs play in the YouTube player, as for guests.
+pub fn move_youtube_to_player(base: &str) -> bool {
+    move_youtube(base, PLAYER_RETRY)
+}
+
+fn move_youtube(base: &str, wait: Duration) -> bool {
     if !is_official(base) { return false; }
-    let until = SystemTime::now() + COMPANION_RETRY;
+    let until = SystemTime::now() + wait;
     let mut b = COMPANION_BLOCKED.lock().unwrap_or_else(|e| e.into_inner());
     if b.is_none_or(|t| SystemTime::now() >= t) {
         tracing::warn!("official server refused or could not stream YouTube, running YouTube here for now");

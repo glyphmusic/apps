@@ -618,6 +618,10 @@ export const server = {
 
   similar: (artist: string, title: string) => getJson<{ tracks: Track[] }>("/v1/similar", { artist, title }).then((r) => r.tracks ?? []),
 
+  /** The first 100 songs of a playlist link; `next_offset` is set when it is longer. */
+  importList: (url: string) =>
+    sendJson<{ name: string; tracks: Track[]; next_offset?: number | null; cover?: string | null }>("POST", "/v1/import/spotify", { url, offset: 0 }),
+
   /** Popular songs right now (Deezer's public chart). Empty on servers without `/v1/chart`. */
   chart: () => getJson<{ tracks: Track[] }>("/v1/chart").then((r) => r.tracks ?? [], () => [] as Track[]),
 

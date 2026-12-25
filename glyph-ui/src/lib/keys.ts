@@ -6,6 +6,7 @@ import { crop, cancelCrop } from "./pages/profile/crop.svelte";
 import { smart } from "./smart-library.svelte";
 import { audioFx } from "./audio-fx.svelte";
 import { app } from "./state.svelte";
+import { announcements, dismissAnnouncement } from "./announcements.svelte";
 import { videoState } from "./pages/nowplaying/video-state.svelte";
 import { trackKey } from "./api/types";
 import { currentListNav, stepRowIndex } from "./state/list-nav.svelte";
@@ -165,6 +166,10 @@ export function installKeys(focusSearch: () => void): () => void {
           !app.changelogOpen && !(app.compact && app.playlistCheckId) && !app.timelinePlays && !app.artistAbout && !smart.draft && !app.nameDialog && !app.feedbackOpen) {
         void app.refreshPage();
       }
+      return;
+    }
+    if (announcements.open) {
+      if (e.key === "Escape") dismissAnnouncement();
       return;
     }
     if (app.confirm) {

@@ -1,9 +1,10 @@
 //! Reading lists without any key or login, so nobody has to register an
 //! app anywhere:
 //! - Spotify: the public embed page (`open.spotify.com/embed/...`) of a
-//!   playlist, album, artist or song. Spotify caps it at 100 songs; longer
-//!   lists (and Liked Songs) come over by copying the songs in the Spotify
-//!   app (Ctrl+A, Ctrl+C gives one song link per line) and pasting them.
+//!   playlist, album, artist or song. Spotify caps it at 100 songs; for longer
+//!   playlists the song ids come from the list the page itself loads, and each
+//!   further song is read from its own page (slower). Liked Songs come over by
+//!   copying the songs in the Spotify app (Ctrl+A, Ctrl+C) and pasting them.
 //! - YouTube: the playlist page through YouTube's own web endpoint (like the
 //!   native search), single videos through oEmbed.
 //! - Pasted text with many links ([`parse_pasted`]) and Google Takeout CSVs
@@ -18,17 +19,32 @@ use serde_json::Value;
 /// Songs the Spotify embed page shows at most.
 pub const SPOTIFY_EMBED_LIMIT: usize = 100;
 
+/// Progress label once this device reads a long list itself: the UI says that
+/// it can take a little longer.
+pub const DEVICE_LABEL: &str = "IMPORT reading on this device";
+
+pub(crate) fn report_device(progress: Option<&crate::flume_like::Sender<crate::ImportProgress>>) {
+    if let Some(tx) = progress {
+        let _ = tx.send(crate::ImportProgress { label: DEVICE_LABEL.into(), done: 0, total: 0 });
+    }
+}
+
 // ------------------------------------------------------------ Spotify
 
-/// The `entity` of an embed page's `__NEXT_DATA__`.
-pub fn spotify_embed_entity(html: &str) -> Option<Value> {
+/// The `state` of an embed page's `__NEXT_DATA__`.
+fn spotify_embed_state(html: &str) -> Option<Value> {
     let i = html.find("id=\"__NEXT_DATA__\"")?;
     let rest = &html[i..];
     let body = &rest[rest.find('>')? + 1..];
     let end = body.find("</script>")?;
-    let v: Value = serde_json::from_str(&body[..end]).ok()?;
-    let e = v["props"]["pageProps"]["state"]["data"]["entity"].clone();
-    e.is_object().then_some(e)
+    let mut v: Value = serde_json::from_str(&body[..end]).ok()?;
+    let state = v["props"]["pageProps"]["state"].take();
+    state["data"]["entity"].is_object().then_some(state)
+}
+
+/// The `entity` of an embed page's `__NEXT_DATA__`.
+pub fn spotify_embed_entity(html: &str) -> Option<Value> {
+    Some(spotify_embed_state(html)?["data"]["entity"].take())
 }
 
 fn spotify_id(uri: &str) -> Option<&str> {
@@ -107,7 +123,7 @@ enum EmbedFetch {
     Fatal(anyhow::Error),
 }
 
-async fn fetch_spotify_embed_once(http: &reqwest::Client, kind: &str, id: &str) -> EmbedFetch {
+async fn fetch_spotify_embed_html(http: &reqwest::Client, kind: &str, id: &str) -> Result<String, EmbedFetch> {
     let resp = match http
         .get(format!("https://open.spotify.com/embed/{kind}/{id}"))
         .header(reqwest::header::USER_AGENT, "Mozilla/5.0 (compatible; Glyph music app)")
@@ -116,7 +132,7 @@ async fn fetch_spotify_embed_once(http: &reqwest::Client, kind: &str, id: &str) 
         .await
     {
         Ok(r) => r,
-        Err(e) => return EmbedFetch::Transient(e.into()),
+        Err(e) => return Err(EmbedFetch::Transient(e.into())),
     };
     let status = resp.status().as_u16();
     match status {
@@ -127,15 +143,19 @@ async fn fetch_spotify_embed_once(http: &reqwest::Client, kind: &str, id: &str) 
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
                 .and_then(|s| s.trim().parse::<u64>().ok());
-            return EmbedFetch::RateLimited(retry_after);
+            return Err(EmbedFetch::RateLimited(retry_after));
         }
-        404 => return EmbedFetch::Fatal(anyhow!("this Spotify list does not exist or is private")),
-        500..=599 => return EmbedFetch::Transient(anyhow!("Spotify answered HTTP {status}")),
-        s => return EmbedFetch::Fatal(anyhow!("Spotify answered HTTP {s}")),
+        404 => return Err(EmbedFetch::Fatal(anyhow!("this Spotify list does not exist or is private"))),
+        500..=599 => return Err(EmbedFetch::Transient(anyhow!("Spotify answered HTTP {status}"))),
+        s => return Err(EmbedFetch::Fatal(anyhow!("Spotify answered HTTP {s}"))),
     }
-    let html = match resp.text().await {
+    resp.text().await.map_err(|e| EmbedFetch::Transient(e.into()))
+}
+
+async fn fetch_spotify_embed_once(http: &reqwest::Client, kind: &str, id: &str) -> EmbedFetch {
+    let html = match fetch_spotify_embed_html(http, kind, id).await {
         Ok(h) => h,
-        Err(e) => return EmbedFetch::Transient(e.into()),
+        Err(failed) => return failed,
     };
     let Some(e) = spotify_embed_entity(&html) else {
         return EmbedFetch::Fatal(anyhow!("Spotify page without a song list"));
@@ -143,11 +163,6 @@ async fn fetch_spotify_embed_once(http: &reqwest::Client, kind: &str, id: &str) 
     let Some(list) = parse_spotify_entity(&e) else {
         return EmbedFetch::Fatal(anyhow!("Spotify page without a song list"));
     };
-    if kind == "playlist" && list.1.len() >= SPOTIFY_EMBED_LIMIT {
-        return EmbedFetch::Fatal(anyhow!(
-            "Spotify only exposes the first 100 songs here. Use Spotify access authorized to read this playlist, or import a complete playlist file / copied song links."
-        ));
-    }
     EmbedFetch::Ok(list.0, list.1)
 }
 
@@ -158,6 +173,100 @@ pub async fn spotify_embed(http: &reqwest::Client, kind: &str, id: &str) -> Resu
         EmbedFetch::RateLimited(_) => bail!("Spotify answered HTTP 429"),
         EmbedFetch::Transient(e) | EmbedFetch::Fatal(e) => Err(e),
     }
+}
+
+/// A whole public Spotify playlist, of any length and without a key.
+pub async fn spotify_playlist(
+    http: &reqwest::Client,
+    id: &str,
+    progress: Option<&crate::flume_like::Sender<crate::ImportProgress>>,
+    cancel: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+) -> Result<(String, Vec<Track>)> {
+    use std::sync::atomic::Ordering;
+    let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+    let mut attempt = 0u64;
+    let state = loop {
+        if cancelled() {
+            bail!("cancelled");
+        }
+        attempt += 1;
+        let failed = match fetch_spotify_embed_html(http, "playlist", id).await {
+            // Now and then Spotify answers with a page that has no list in it.
+            Ok(html) => match spotify_embed_state(&html).filter(|s| s["data"]["entity"]["trackList"].is_array()) {
+                Some(state) => break state,
+                None => anyhow!("this Spotify list does not exist or is private"),
+            },
+            Err(EmbedFetch::Fatal(e)) => return Err(e),
+            Err(EmbedFetch::Transient(e)) => e,
+            Err(_) => anyhow!("Spotify answered HTTP 429"),
+        };
+        if attempt >= 3 {
+            return Err(failed);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(900 * attempt)).await;
+    };
+    let entity = &state["data"]["entity"];
+    let (name, first) = parse_spotify_entity(entity).ok_or_else(|| anyhow!("Spotify page without a song list"))?;
+    if entity["trackList"].as_array().map_or(0, Vec::len) < SPOTIFY_EMBED_LIMIT {
+        return Ok((name, first));
+    }
+    let token = state["settings"]["session"]["accessToken"].as_str().ok_or_else(|| anyhow!("Spotify did not show the whole list"))?;
+    let max_tracks = crate::library::playlist_track_limit();
+    let (mut songs, mut seen, mut from) = (Vec::new(), std::collections::HashSet::new(), 0usize);
+    loop {
+        if cancelled() {
+            bail!("cancelled");
+        }
+        let v: Value = http
+            .get(format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{id}"))
+            .query(&[("format", "json"), ("from", from.to_string().as_str()), ("length", "5000")])
+            .header(reqwest::header::USER_AGENT, "Mozilla/5.0 (compatible; Glyph music app)")
+            .header(reqwest::header::ACCEPT, "application/json")
+            .bearer_auth(token)
+            .timeout(std::time::Duration::from_secs(20))
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(|e| anyhow!("Spotify did not show the whole list: {}", e.without_url()))?
+            .json()
+            .await?;
+        let length = v["length"].as_u64().ok_or_else(|| anyhow!("Spotify did not show the whole list"))? as usize;
+        if length > max_tracks {
+            bail!("Playlists may contain at most {max_tracks} songs");
+        }
+        let items = v["contents"]["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+        // Podcast episodes and files from the owner's computer are left out.
+        for song in items.iter().filter_map(|i| i["uri"].as_str()?.strip_prefix("spotify:track:")) {
+            if seen.insert(song.to_string()) {
+                songs.push(SongLink::Spotify(song.to_string()));
+            }
+        }
+        from += items.len();
+        if from >= length {
+            break;
+        }
+        if items.is_empty() {
+            bail!("Spotify did not show the whole list");
+        }
+    }
+    if songs.len() > SPOTIFY_EMBED_LIMIT {
+        report_device(progress);
+    }
+    let known = first.into_iter().map(|t| (t.id.clone(), t)).collect();
+    let deezer = crate::providers::deezer::Deezer::new(http.clone());
+    let tracks = read_known_songs(&songs, known, None, &deezer, http, progress, cancel).await;
+    if cancelled() {
+        bail!("cancelled");
+    }
+    // A few songs may be gone from Spotify. Many missing ones mean that Spotify
+    // stopped answering: no half list; what was read is kept for the next try.
+    if tracks.len() * 10 < songs.len() * 9 {
+        bail!("Spotify answered for only {} of {} songs. Try again in a few minutes, Glyph then goes on from there.", tracks.len(), songs.len());
+    }
+    if tracks.len() < songs.len() {
+        tracing::warn!("Spotify playlist: {} of {} songs could not be read", songs.len() - tracks.len(), songs.len());
+    }
+    Ok((name, tracks))
 }
 
 /// Coordinated adaptive concurrency + per-request pacing + shared 429 cooldown
@@ -658,7 +767,7 @@ pub async fn youtube_playlist_with_progress(
         if tracks.len() > max_tracks { bail!("Playlist exceeds this server's limit of {max_tracks} songs"); }
         if let Some(tx) = progress {
             let total = if cont.is_none() { tracks.len() } else { 0 };
-            let _ = tx.send(crate::ImportProgress { label: "IMPORT youtube/playlist".into(), done: tracks.len(), total });
+            let _ = tx.send(crate::ImportProgress { label: "IMPORT reading youtube/playlist".into(), done: tracks.len(), total });
         }
         match cont {
             Some(token) => {
@@ -910,6 +1019,19 @@ pub async fn read_songs_with_progress(
     progress: Option<&crate::flume_like::Sender<crate::ImportProgress>>,
     cancel: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
 ) -> Vec<Track> {
+    read_known_songs(songs, Default::default(), spotify, deezer, http, progress, cancel).await
+}
+
+/// `known`: Spotify songs (by id) whose metadata is already there.
+async fn read_known_songs(
+    songs: &[SongLink],
+    mut known: std::collections::HashMap<String, Track>,
+    spotify: Option<&std::sync::Arc<crate::providers::spotify::Spotify>>,
+    deezer: &crate::providers::deezer::Deezer,
+    http: &reqwest::Client,
+    progress: Option<&crate::flume_like::Sender<crate::ImportProgress>>,
+    cancel: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+) -> Vec<Track> {
     use std::sync::atomic::Ordering;
     let total = songs.len();
     if let Some(tx) = progress {
@@ -945,7 +1067,6 @@ pub async fn read_songs_with_progress(
     }
 
     // Spotify with a key: 50 per request, 3 batches in parallel (throttled & retried on 429).
-    let mut known: std::collections::HashMap<String, Track> = Default::default();
     if let Some(sp) = spotify {
         let sp_ids: Vec<String> = missing
             .iter()

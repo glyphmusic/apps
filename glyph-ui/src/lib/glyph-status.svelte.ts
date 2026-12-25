@@ -1,3 +1,4 @@
+import { receiveAnnouncements } from "./announcements.svelte";
 import { serviceDomain, svc } from "./service";
 // Is Glyph working? The status of https://status.glyph.my (its own Worker, up
 // when the server or GitHub are down; repo glyphmusic/status). The titlebar
@@ -42,6 +43,8 @@ export type GlyphStatus = {
   services: StatusService[];
   checks?: { t: string; s: Record<string, string>; m?: Record<string, number>; n?: Record<string, string> }[];
   incidents?: StatusIncident[];
+  /** Messages shown once as a dialog to everyone who has not seen them. */
+  announcements?: unknown;
 };
 
 export const gstatus = $state({
@@ -108,6 +111,7 @@ function applyStatus(next: GlyphStatus) {
   gstatus.failed = false;
   gstatus.fails = 0;
   gstatus.at = Date.now();
+  receiveAnnouncements(next.announcements);
 }
 
 /** Asks the status page now (one request at a time). */
@@ -166,10 +170,12 @@ function connectLive() {
       }
       return;
     }
-    let m: { t?: string; data?: GlyphStatus } | null = null;
+    let m: { t?: string; data?: unknown } | null = null;
     try { m = JSON.parse(e.data); } catch { return; }
     if (m && m.t === "status" && m.data) {
-      applyStatus(m.data);
+      applyStatus(m.data as GlyphStatus);
+    } else if (m && m.t === "announce" && m.data) {
+      receiveAnnouncements([m.data]);
     }
   };
   socket.onerror = () => {

@@ -43,7 +43,7 @@ impl Core {
             })
             .collect();
         if blocked {
-            let key = if crate::storage::is_offline() { "offline.unavailable" } else { "toast.explicit_blocked" };
+            let key = if crate::storage::is_offline_for_good() { "offline.unavailable" } else { "toast.explicit_blocked" };
             self.toast_key(key, "info");
         }
         if tracks.is_empty() {

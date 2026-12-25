@@ -6,11 +6,11 @@ import { backend } from "../api/backend";
 import type { AdminMe } from "./api";
 
 /** The dashboard's sub pages ("" = overview): /server/people and so on. */
-export type AdminSub = "" | "people" | "access" | "badges" | "settings" | "versions";
-export const ADMIN_SUBS: AdminSub[] = ["people", "access", "badges", "settings", "versions"];
+export type AdminSub = "" | "people" | "access" | "badges" | "messages" | "settings" | "versions";
+export const ADMIN_SUBS: AdminSub[] = ["people", "access", "badges", "messages", "settings", "versions"];
 /** Title key of each sub page (also the phone's top bar). */
 export const ADMIN_TITLES: Record<AdminSub, string> = {
-  "": "admin.title", people: "admin.people.title", access: "admin.sub.access", badges: "admin.sub.badges",
+  "": "admin.title", people: "admin.people.title", access: "admin.sub.access", badges: "admin.sub.badges", messages: "admin.sub.messages",
   settings: "nav.settings", versions: "admin.versions",
 };
 

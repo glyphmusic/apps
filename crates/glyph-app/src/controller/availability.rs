@@ -260,7 +260,15 @@ impl Core {
                         {
                             return;
                         }
-                        match backend.check_queue_track(&track).await {
+                        let answer = backend.check_queue_track(&track).await;
+                        // While the server or its Companion is out, a miss
+                        // says nothing about the song: do not gray it out.
+                        if !matches!(answer, Ok(Some(_)))
+                            && (glyph_core::outage::companion_out() || glyph_core::outage::switched())
+                        {
+                            return;
+                        }
+                        match answer {
                             Ok(Some(_)) => {
                                 let local_only = core.st().config.providers.youtube_mode
                                     == glyph_core::config::YouTubeMode::Local;
