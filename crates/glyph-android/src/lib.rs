@@ -87,6 +87,83 @@ fn with_playback(label: &str, f: impl FnOnce(&mut Env<'_>, &JClass<'_>, &JObject
     }
 }
 
+fn discord_clear_presence() {
+    let called = with_activity("discord clear presence", |env, activity| {
+        env.call_method(activity, jni_str!("gpuiDiscordClearPresence"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+    if called.is_none() && PLAYBACK.get().is_some() {
+        with_playback("discord clear presence", |env, class, _| {
+            env.call_static_method(class, jni_str!("gpuiDiscordClearPresence"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+}
+
+fn discord_run_callbacks() {
+    let called = with_activity("discord callbacks", |env, activity| {
+        env.call_method(activity, jni_str!("gpuiDiscordRunCallbacks"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+    if called.is_none() && PLAYBACK.get().is_some() {
+        with_playback("discord callbacks", |env, class, _| {
+            env.call_static_method(class, jni_str!("gpuiDiscordRunCallbacks"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+}
+
+fn discord_set_presence(
+    client_id: &str,
+    track: &Track,
+    playing: bool,
+    position: Duration,
+    party: Option<&glyph_core::discord::Party>,
+) {
+    let position_ms = position.as_millis().min(i64::MAX as u128) as i64;
+    let duration_ms = track.duration_ms.unwrap_or_default().min(i64::MAX as u64) as i64;
+    let members = party.map_or(0, |p| p.members) as i32;
+    let max = party.map_or(0, |p| p.max) as i32;
+    macro_rules! invoke_presence {
+        ($env:expr, $method:ident, $target:expr) => {{
+            let app_id = $env.new_string(client_id)?;
+            let title = $env.new_string(&track.title)?;
+            let artist = $env.new_string(&track.artist)?;
+            let album = $env.new_string(track.album.as_deref().unwrap_or_default())?;
+            let cover = $env.new_string(
+                track
+                    .cover_url
+                    .as_deref()
+                    .filter(|u| u.starts_with("https://"))
+                    .unwrap_or_default(),
+            )?;
+            let party_id = $env.new_string(party.map(|p| p.id.as_str()).unwrap_or_default())?;
+            let join_url = $env.new_string(party.and_then(|p| p.join_url.as_deref()).unwrap_or_default())?;
+            let args = [
+                JValue::Object(&app_id), JValue::Object(&title), JValue::Object(&artist),
+                JValue::Object(&album), JValue::Object(&cover), JValue::Bool(playing.into()),
+                JValue::Long(position_ms), JValue::Long(duration_ms), JValue::Object(&party_id),
+                JValue::Int(members), JValue::Int(max), JValue::Object(&join_url),
+            ];
+            $env.$method(
+                $target,
+                jni_str!("gpuiDiscordSetPresence"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZJJLjava/lang/String;IILjava/lang/String;)V"),
+                &args,
+            )?;
+            Ok(())
+        }};
+    }
+    let called = with_activity("discord presence", |env, activity| {
+        invoke_presence!(env, call_method, activity)
+    });
+    if called.is_none() && PLAYBACK.get().is_some() {
+        with_playback("discord presence", |env, class, _| {
+            invoke_presence!(env, call_static_method, class)
+        });
+    }
+}
+
 fn notify_without_page(json: &str) {
     let (Some(vm), Some((class, ctx))) = (JVM.get(), NOTIFY_WITHOUT_PAGE.get()) else { return };
     let res = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
@@ -125,12 +202,7 @@ struct MediaState {
 
 #[derive(Default)]
 struct DiscordState {
-    gw: Option<glyph_core::discord::DiscordGateway>,
-    /// Active `(client_id, token)` of `gw`.
-    key: Option<(String, String)>,
     sent: Option<(Option<String>, bool, u64, Option<glyph_core::discord::Party>)>,
-    /// True after the user saved/cleared the token, forcing a reload/reconnect.
-    dirty_token: bool,
 }
 
 struct AndroidHost {
@@ -140,6 +212,9 @@ struct AndroidHost {
 
 impl AndroidHost {
     fn new() -> Self {
+        // Remove tokens left by older Android WebView builds. The official
+        // Social SDK RPC never uses a Discord user token on Android.
+        let _ = glyph_core::discord::clear_token();
         let (keys, rx) = match glyph_app::guard::guard_res(|| MediaKeys::new(None)) {
             Ok(mk) => {
                 let rx = mk.events();
@@ -498,30 +573,16 @@ impl Host for AndroidHost {
         }
         drop(m);
 
-        // Direct Discord Gateway (optional mobile mode).
+        // Official Discord Social SDK RPC on Android. Discord's app must be
+        // installed and signed in. No user token or WebView login is used.
         let mut ds = self.discord.lock().unwrap_or_else(|e| e.into_inner());
-        let want_key = match discord_direct_id {
-            Some(cid) => {
-                if ds.dirty_token || ds.key.is_none() {
-                    ds.dirty_token = false;
-                    glyph_core::discord::load_token().map(|tok| (cid, tok))
-                } else {
-                    ds.key.as_ref().map(|(_, tok)| (cid, tok.clone()))
-                }
+        if discord_direct_id.is_none() {
+            if ds.sent.is_some() {
+                discord_clear_presence();
             }
-            None => {
-                ds.dirty_token = false;
-                None
-            }
-        };
-        if want_key != ds.key {
-            ds.gw = want_key.clone().and_then(|(cid, tok)| {
-                STATE.get().map(|s| glyph_core::discord::DiscordGateway::new(s.rt.handle(), cid, tok))
-            });
-            ds.key = want_key;
             ds.sent = None;
-        }
-        if ds.gw.is_some() {
+        } else {
+            discord_run_callbacks();
             let party = glyph_app::jam::discord_party().map(|(id, members, max, link)| glyph_core::discord::Party {
                 id,
                 members,
@@ -530,9 +591,12 @@ impl Host for AndroidHost {
             });
             let k = (current.as_ref().map(track_key), playing, position.as_secs() / 15, party.clone());
             if ds.sent.as_ref() != Some(&k) {
-                if let Some(gw) = &ds.gw {
-                    gw.set(current.as_ref(), playing, position);
-                    gw.set_party(party);
+                if let Some(client_id) = discord_direct_id {
+                    if let Some(track) = current.as_ref().filter(|_| playing) {
+                        discord_set_presence(&client_id, track, playing, position, party.as_ref());
+                    } else {
+                        discord_clear_presence();
+                    }
                 }
                 ds.sent = Some(k);
             }
@@ -651,6 +715,19 @@ impl Host for AndroidHost {
         }
     }
 
+    fn share_image(&self, png: &[u8], name: &str, save: bool) -> Result<(), String> {
+        let done = with_activity("gpuiShareImage", |env, activity| {
+            let b = JObject::from(env.byte_array_from_slice(png)?);
+            let n = env.new_string(name)?;
+            env.call_method(activity, jni_str!("gpuiShareImage"), jni_sig!("([BLjava/lang/String;Z)Z"), &[JValue::Object(&b), JValue::Object(&n), JValue::Bool(save)])?.z()
+        });
+        match done {
+            Some(true) => Ok(()),
+            Some(false) => Err("could not hand over the picture".into()),
+            None => Err("activity unavailable (GX-MOB-003)".into()),
+        }
+    }
+
     fn can_pin_app_icon(&self) -> bool {
         true
     }
@@ -672,32 +749,21 @@ impl Host for AndroidHost {
     }
 
     fn discord_gateway_status(&self) -> glyph_core::discord::GatewayStatus {
-        let ds = self.discord.lock().unwrap_or_else(|e| e.into_inner());
-        ds.gw.as_ref().map(|gw| gw.status()).unwrap_or_default()
+        // Android direct mode uses unauthenticated Social SDK RPC, so there is
+        // no Discord Gateway connection or user status to report here.
+        glyph_core::discord::GatewayStatus::default()
     }
 
     fn discord_can_login(&self) -> bool {
-        true
+        false
     }
 
     fn discord_login(&self) -> Result<(), String> {
-        let called = with_activity("gpuiDiscordLogin", |env, activity| {
-            env.call_method(activity, jni_str!("gpuiDiscordLogin"), jni_sig!("()V"), &[])?;
-            Ok(())
-        });
-        if called.is_some() {
-            Ok(())
-        } else {
-            Err("activity unavailable (GX-MOB-003)".into())
-        }
+        Err("Android Rich Presence uses the installed Discord app (GX-DIS-002)".into())
     }
 
     fn discord_token_changed(&self) {
-        let mut ds = self.discord.lock().unwrap_or_else(|e| e.into_inner());
-        ds.dirty_token = true;
-        ds.key = None;
-        ds.gw = None;
-        ds.sent = None;
+        // Android no longer stores or uses Discord user tokens.
     }
 
     fn set_theme_icon(&self, theme_id: &str, accent: u32, icon: Option<&[u8]>) {
@@ -1198,30 +1264,6 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeFilePicked<'local>(
         .resolve::<LogErrorAndDefault>();
     if let Some(tx) = PICK.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = tx.send(path);
-    }
-}
-
-/// Token captured from the in-app Discord login WebView (stored locally only).
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_app_glyph_MainActivity_nativeDiscordToken<'local>(
-    mut env: EnvUnowned<'local>,
-    _class: JClass<'local>,
-    token: JString<'local>,
-) {
-    let token = env
-        .with_env(|env| -> jni::errors::Result<Option<String>> {
-            if token.is_null() {
-                return Ok(None);
-            }
-            Ok(Some(token.try_to_string(env)?))
-        })
-        .resolve::<LogErrorAndDefault>();
-    let Some(token) = token else { return };
-    if let Some(state) = STATE.get() {
-        let _ = glyph_app::account::discord_set_token(&state.core, token);
-        state.core.wake_pump();
-    } else {
-        let _ = glyph_core::discord::save_token(&token);
     }
 }
 

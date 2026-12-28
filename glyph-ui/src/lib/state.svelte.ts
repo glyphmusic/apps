@@ -6,6 +6,7 @@ import { setServiceDomain } from "./service";
 import { mixLabel } from "./brand/mix-cover";
 import { fmtTime, uniqBy } from "./fmt";
 import { admin } from "./admin/admin.svelte";
+import type { ChartCard } from "./pages/share/chart-card";
 import { statsState } from "./pages/stats/stats.svelte";
 import { altIndex, loadAlternatives, lyr, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
 import { importedSource, trackImports, updateSaves } from "./playlist-saves.svelte";
@@ -225,6 +226,8 @@ class App {
   openList = $state<ListKey | null>(null);
   openArtist = $state<string | null>(null);
   timelinePlays = $state.raw<import("./pages/taste/insights.svelte").Play[] | null>(null);
+  /** Chart open as a picture to save or share (pages/share/ShareChart). */
+  chartCard = $state.raw<ChartCard | null>(null);
   artistAbout = $state.raw<{ name: string; bio: string; tags: string[]; links: { label: string; url: string }[] } | null>(null);
   /** The list or artist page the queue was last started from (`play`), for the "Playing from" link. */
   playOrigin = $state<{ context: string | null; list: ListKey | null; artist: string | null } | null>(null);

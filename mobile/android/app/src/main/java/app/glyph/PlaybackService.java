@@ -95,6 +95,11 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     static {
         System.loadLibrary("glyph_android");
+        try {
+            System.loadLibrary("glyph_discord_bridge");
+        } catch (UnsatisfiedLinkError e) {
+            android.util.Log.w("glyph", "Discord Social SDK bridge is not available", e);
+        }
     }
 
     private static final String CHANNEL = "playback";
@@ -138,6 +143,29 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     /** Starts the shared Rust core without opening an Activity. */
     static native void nativeInitService(Context context, String filesDir);
+    private static native void nativeDiscordSetPresence(
+            String appId, String title, String artist, String album, String coverUrl,
+            boolean playing, long positionMs, long durationMs, String partyId,
+            int partyMembers, int partyMax, String joinUrl);
+    private static native void nativeDiscordClearPresence();
+    private static native void nativeDiscordRunCallbacks();
+
+    /** Official Discord Social SDK RPC calls used while the Activity is gone. */
+    public static void gpuiDiscordSetPresence(String appId, String title, String artist,
+            String album, String coverUrl, boolean playing, long positionMs,
+            long durationMs, String partyId, int partyMembers, int partyMax,
+            String joinUrl) {
+        nativeDiscordSetPresence(appId, title, artist, album, coverUrl, playing,
+                positionMs, durationMs, partyId, partyMembers, partyMax, joinUrl);
+    }
+
+    public static void gpuiDiscordClearPresence() {
+        nativeDiscordClearPresence();
+    }
+
+    public static void gpuiDiscordRunCallbacks() {
+        nativeDiscordRunCallbacks();
+    }
 
     /** Actions the session always offers: what the assistants ask for. */
     private static final long VOICE_ACTIONS = PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
@@ -156,7 +184,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     private static String title = "", artist = "", coverPath = "";
     private static boolean playing = false, buffering = false, liked = false, jamActive = false;
-    private static long positionMs = 0, durationMs = 0;
+    private static long positionMs = 0, positionUpdatedAt = 0, durationMs = 0;
     /** Settings > Playback: selected extra actions. */
     private static int buttonMask = 1;
     private static int shuffleMode = 0;
@@ -264,6 +292,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         playing = p;
         buffering = loading;
         positionMs = pos;
+        positionUpdatedAt = SystemClock.elapsedRealtime();
         durationMs = dur;
         coverPath = cover == null ? "" : cover;
         liked = like;
@@ -482,6 +511,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             @Override public void onSeekTo(long pos) {
                 // Shown at once (no jump back until Rust reports the new point).
                 positionMs = Math.max(0, durationMs > 0 ? Math.min(pos, durationMs) : pos);
+                positionUpdatedAt = SystemClock.elapsedRealtime();
                 apply(false);
                 nativeSeekTo(positionMs);
             }
@@ -731,6 +761,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         metaKey = null;
         notificationKey = null;
         notificationWhen = 0L;
+        positionMs = 0L;
+        positionUpdatedAt = 0L;
         session.setPlaybackState(idleState());
     }
 
@@ -811,6 +843,22 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         return START_NOT_STICKY;
     }
 
+    /**
+     * Current playback position in ms, extrapolated from the last update from
+     * Rust so button/metadata refreshes (repeat, shuffle, speed) do not jump
+     * the system seekbar back to an older position.
+     */
+    private static long currentPositionMs() {
+        long pos = positionMs;
+        if (playing && !buffering && positionUpdatedAt > 0L) {
+            pos += Math.max(0L, SystemClock.elapsedRealtime() - positionUpdatedAt);
+            if (durationMs > 0L) {
+                pos = Math.min(pos, durationMs);
+            }
+        }
+        return Math.max(0L, pos);
+    }
+
     /** Hands the current state to the session and the notification. */
     private void apply(boolean mustStartForeground) {
         // Android can move another app's session to the front while it owns
@@ -867,7 +915,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         session.setPlaybackState(state
                 .setState(failed ? PlaybackStateCompat.STATE_ERROR : buffering ? PlaybackStateCompat.STATE_BUFFERING
                         : playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
-                        positionMs, playing && !buffering ? 1f : 0f)
+                        currentPositionMs(), playing && !buffering ? 1f : 0f)
                 .build());
 
         boolean active = playing || buffering || jamActive;

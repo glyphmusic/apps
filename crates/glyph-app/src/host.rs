@@ -59,6 +59,13 @@ pub trait Host: Send + Sync + 'static {
         Err("not supported on this platform".into())
     }
 
+    /// Hands the picture `png` to the system share sheet, or with `save` puts
+    /// it into the gallery (Android). Other systems do this in the web view.
+    fn share_image(&self, png: &[u8], name: &str, save: bool) -> Result<(), String> {
+        let _ = (png, name, save);
+        Err("not supported on this platform".into())
+    }
+
     /// Opens a native file chooser. Returns `Ok(None)` when cancelled or unsupported.
     fn pick_file(
         &self,
@@ -103,7 +110,7 @@ pub trait Host: Send + Sync + 'static {
         false
     }
 
-    /// Live status of the direct Discord Gateway client (mobile direct mode).
+    /// Live status of the direct Discord Gateway client.
     fn discord_gateway_status(&self) -> glyph_core::discord::GatewayStatus {
         glyph_core::discord::GatewayStatus::default()
     }
@@ -113,7 +120,7 @@ pub trait Host: Send + Sync + 'static {
         false
     }
 
-    /// Opens the platform's in-app Discord login dialog (Android).
+    /// Starts the platform's Discord login flow when one is available.
     fn discord_login(&self) -> Result<(), String> {
         Err("not supported on this platform".into())
     }

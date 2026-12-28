@@ -106,7 +106,19 @@ jobs:
         run: |
           SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" > /dev/null
+      - name: Fetch Discord Social SDK
+        uses: actions/checkout@v7
+        with:
+          repository: glyphmusic/vendor-private
+          ssh-key: ${{ secrets.DISCORD_SDK_DEPLOY_KEY }}
+          path: discord-sdk-private
+          sparse-checkout: discord_partner_sdk.aar
+      - name: Verify and install Discord Social SDK
+        run: |
+          echo "4001d396ee59ee5883440811c965993e63b0c4b7c0010f0d164b84e8508ed978  discord-sdk-private/discord_partner_sdk.aar" | sha256sum -c -
+          cp discord-sdk-private/discord_partner_sdk.aar mobile/android/app/libs/discord_partner_sdk.aar
+          rm -rf discord-sdk-private
       - uses: actions/download-artifact@v8
         env:
           NODE_OPTIONS: --no-deprecation
@@ -147,6 +159,8 @@ jobs:
             if [[ "$package" == *.aab ]]; then prefix=base/lib; fi
             for abi in arm64-v8a x86_64; do
               unzip -tq "$package" "$prefix/$abi/libglyph_android.so"
+              unzip -tq "$package" "$prefix/$abi/libglyph_discord_bridge.so"
+              unzip -tq "$package" "$prefix/$abi/libdiscord_partner_sdk.so"
             done
           done
       - name: Sign

@@ -1,9 +1,13 @@
 // Provider streams play in an audio element. The YouTube iframe stays
 // outside the screen and can fall back to authenticated server audio for account holders.
+// Phones stop an iframe as soon as the screen locks or another app opens, so there
+// account holders get server audio first: an audio element keeps playing.
 import type { PlaybackSource } from "./web-server";
 import type { PlaybackStats } from "./types";
 
 export interface EngineHooks {
+  /** A phone or tablet: embedded players stop in the background there. */
+  phone?: boolean;
   signedIn?(): boolean;
   backupAudio?(id: string, quality: string, signal: AbortSignal): Promise<Blob>;
   /** Seconds. */
@@ -42,6 +46,8 @@ const YT_API = "https://www.youtube.com/iframe_api";
 const YT_FALLBACK_MS = 15_000;
 /** Time glyph-server's backup gets to start sound. */
 const SERVER_WAIT_MS = 12_000;
+/** Time a phone waits for a whole song from glyph-server before it tries the YouTube player. */
+const PHONE_SERVER_WAIT_MS = 30_000;
 
 /** Builds a 1-second silent 16-bit mono PCM WAV Blob URL (allowed by `media-src blob:`). */
 function createSilentWavUrl(): string | null {
@@ -109,6 +115,7 @@ export class WebEngine {
 
   setDataSaver(on: boolean) {
     this.dataSaver = on;
+    if (on) this.dropAhead();
     if (on && this.preloadedUrl) {
       this.preloadedUrl = null;
       this.nextAudio.removeAttribute("src");
@@ -150,6 +157,26 @@ export class WebEngine {
   private backupRequest?: AbortController;
   private backupUrl?: string;
 
+  /** The next song's server audio, fetched while the current one plays. */
+  private ahead: { id: string; controller: AbortController; data: Promise<Blob | null> } | null = null;
+
+  private dropAhead() {
+    this.ahead?.controller.abort();
+    this.ahead = null;
+  }
+
+  private fetchAhead(id: string) {
+    if (this.ahead?.id === id || !this.hooks.backupAudio) return;
+    this.dropAhead();
+    const controller = new AbortController();
+    this.ahead = { id, controller, data: this.hooks.backupAudio(id, "standard", controller.signal).catch(() => null) };
+  }
+
+  /** Phones with an account play YouTube songs from glyph-server, so they go on in the background. */
+  private serverFirst(): boolean {
+    return Boolean(this.hooks.phone && this.hooks.backupAudio && this.hooks.signedIn?.());
+  }
+
   private releaseBackup() {
     this.backupRequest?.abort();
     this.backupRequest = undefined;
@@ -183,6 +210,11 @@ export class WebEngine {
         this.preloadedUrl = null;
       }
     });
+    if (hooks.phone) {
+      // iOS: this is a music player, so keep the sound on with the screen locked.
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      try { if (session) session.type = "playback"; } catch { /* not supported */ }
+    }
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "hidden") {
@@ -255,7 +287,9 @@ export class WebEngine {
   preload(src: PlaybackSource | null) {
     if (!src || this.dataSaver) return;
     if (src.kind === "embed") {
-      if (src.provider === "youtube") void loadYouTubeApi().catch(() => {});
+      if (src.provider !== "youtube") return;
+      if (this.serverFirst()) this.fetchAhead(src.embed_id);
+      else void loadYouTubeApi().catch(() => {});
       return;
     }
     if (src.provider === "youtube" || serverAudio(src.url) || this.preloadedUrl === src.url) return;
@@ -272,16 +306,20 @@ export class WebEngine {
     clearTimeout(this.serverTimer);
     clearTimeout(this.ytResumeTimer);
     this.stopYouTube();
-    const url = this.getSilentWavUrl();
-    if (!url) {
+    if (!this.startKeepalive()) {
       if (this.mode === "audio") {
         if (!this.audio.paused) this.audio.pause();
       } else {
         this.stopAudio();
         this.mode = null;
       }
-      return;
     }
+  }
+
+  /** Loop silence in the `<audio>` element: the browser keeps the page's sound alive. */
+  private startKeepalive(): boolean {
+    const url = this.getSilentWavUrl();
+    if (!url) return false;
     this.mode = "audio";
     this.pendingStart = 0;
     this.keepalive = true;
@@ -290,6 +328,7 @@ export class WebEngine {
     if (a.src !== url) a.src = url;
     this.audioUnlocked = true;
     void a.play().catch(() => {});
+    return true;
   }
 
   /** Play (or only load, `autoplay` false) a resolved source from `start` seconds. */
@@ -303,21 +342,8 @@ export class WebEngine {
     if (src.kind === "embed") {
       if (src.provider !== "youtube") throw new Error("embed_unsupported");
       if (this.ytBlocked && this.hooks.signedIn?.()) return this.playFromServer(src.embed_id, autoplay, start, gen);
-      this.stopAudio();
-      this.mode = "youtube";
-      this.ytWantedPlaying = autoplay;
-      this.ytAutoResumeUsed = false;
-      this.ytSong = { id: src.embed_id, gen, start };
-      this.ytStarted = false;
-      if (autoplay) this.watchYouTubeStart(gen);
-      const yt = this.yt ?? await this.youtube().catch(() => null);
-      if (gen !== this.gen || this.mode !== "youtube") return;
-      if (!yt) return this.playFromServer(src.embed_id, this.ytWantedPlaying, start, gen);
-      this.showBox(true);
-      const o = { videoId: src.embed_id, startSeconds: start || undefined };
-      if (this.ytWantedPlaying) yt.loadVideoById(o); else yt.cueVideoById(o);
-      this.applyVolume();
-      return;
+      if (this.serverFirst()) return this.playFromServer(src.embed_id, autoplay, start, gen, true);
+      return this.playYouTube(src.embed_id, autoplay, start, gen);
     }
     // A server audio path: the web player plays server audio only as the YouTube backup.
     if (src.provider === "youtube" || serverAudio(src.url)) throw new Error("server_audio");
@@ -325,8 +351,25 @@ export class WebEngine {
     return this.startAudio(src.url, autoplay, start, gen);
   }
 
-  /** The YouTube backup: the same song as audio from glyph-server. */
-  private async playFromServer(id: string, autoplay: boolean, start: number, gen: number) {
+  private async playYouTube(id: string, autoplay: boolean, start: number, gen: number): Promise<void> {
+    this.stopAudio();
+    this.mode = "youtube";
+    this.ytWantedPlaying = autoplay;
+    this.ytAutoResumeUsed = false;
+    this.ytSong = { id, gen, start };
+    this.ytStarted = false;
+    if (autoplay) this.watchYouTubeStart(gen);
+    const yt = this.yt ?? await this.youtube().catch(() => null);
+    if (gen !== this.gen || this.mode !== "youtube") return;
+    if (!yt) return this.playFromServer(id, this.ytWantedPlaying, start, gen);
+    this.showBox(true);
+    const o = { videoId: id, startSeconds: start || undefined };
+    if (this.ytWantedPlaying) yt.loadVideoById(o); else yt.cueVideoById(o);
+    this.applyVolume();
+  }
+
+  /** The same song as audio from glyph-server. `thenYouTube`: when that fails, try the YouTube player. */
+  private async playFromServer(id: string, autoplay: boolean, start: number, gen: number, thenYouTube = false): Promise<void> {
     if (!this.hooks.signedIn?.() || !this.hooks.backupAudio) {
       this.stopYouTube();
       this.hooks.error("embed_unsupported");
@@ -336,16 +379,27 @@ export class WebEngine {
     this.mode = "audio";
     this.fromServer = true;
     this.audioWanted = autoplay;
-    if (autoplay) this.watchAudio(gen);
-    const controller = this.backupRequest = new AbortController();
+    const ahead = this.ahead?.id === id ? this.ahead : null;
+    if (ahead) this.ahead = null;
+    const controller = this.backupRequest = ahead?.controller ?? new AbortController();
+    let late = false;
+    let lateTimer = 0;
+    if (autoplay && this.hooks.phone && this.startKeepalive()) {
+      clearTimeout(this.serverTimer);
+      lateTimer = window.setTimeout(() => { late = true; controller.abort(); }, PHONE_SERVER_WAIT_MS);
+    } else if (autoplay) this.watchAudio(gen);
     try {
-      const data = await this.hooks.backupAudio(id, this.dataSaver ? "low" : "standard", controller.signal);
+      const data = (ahead && await ahead.data)
+        ?? await this.hooks.backupAudio(id, this.dataSaver ? "low" : "standard", controller.signal);
+      clearTimeout(lateTimer);
       if (gen !== this.gen || controller.signal.aborted || !this.hooks.signedIn()) return;
       this.backupUrl = URL.createObjectURL(data);
       await this.startAudio(this.backupUrl, this.audioWanted, start, gen);
     } catch {
-      if (gen === this.gen && !controller.signal.aborted) {
+      clearTimeout(lateTimer);
+      if (gen === this.gen && (late || !controller.signal.aborted)) {
         clearTimeout(this.serverTimer);
+        if (thenYouTube) return this.playYouTube(id, this.audioWanted, start, gen);
         this.hooks.error("server_failed");
       }
     }
@@ -458,6 +512,7 @@ export class WebEngine {
   }
   stop() {
     this.gen++;
+    this.dropAhead();
     this.releaseBackup();
     clearTimeout(this.serverTimer);
     clearTimeout(this.ytResumeTimer);

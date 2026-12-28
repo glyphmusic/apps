@@ -10,8 +10,8 @@
   import { fx } from "../../ui.svelte";
   import type { Snippet } from "svelte";
 
-  let { title, close, leading, initial, children }: {
-    title: string; close: () => void; leading?: Snippet; initial?: string; children: Snippet;
+  let { title, close, leading, actions, initial, children }: {
+    title: string; close: () => void; leading?: Snippet; actions?: Snippet; initial?: string; children: Snippet;
   } = $props();
   let pull = $state(0);
   function zoom(node: HTMLElement, duration: number) {
@@ -42,6 +42,7 @@
         {#if app.compact}<span class="handle"></span>{/if}
         {@render leading?.()}
         <h2>{title}</h2>
+        {@render actions?.()}
         <IconButton name="x" size={18} box={app.compact ? 44 : 34} label={t("common.close")} notip={app.compact} onclick={close} />
       </header>
       {@render children()}

@@ -364,7 +364,7 @@ fn raw_items(cfg: &Config, vault: Option<&Vault>) -> Vec<(Key, Value)> {
     if let Some(vault) = vault {
         let plain = serde_json::to_vec(&cfg.persisted_keys()).unwrap_or_default();
         v.push((secret_key(), vault.seal(&plain)));
-        if cfg.integrations.discord_sync_token {
+        if cfg.integrations.discord_sync_token && !cfg!(target_os = "android") {
             if let Some(tok) = crate::discord::load_token() {
                 if let Ok(plain) = serde_json::to_vec(&tok) {
                     v.push(((kind::SECRET.to_string(), DISCORD_TOKEN.to_string()), vault.seal(&plain)));
@@ -581,6 +581,12 @@ pub fn apply_preserving(
                 }
             }
             (kind::SECRET, DISCORD_TOKEN) => {
+                if cfg!(target_os = "android") {
+                    // Android uses the official Social SDK RPC and must not
+                    // import a Discord user token from another device.
+                    state.forget(&key);
+                    continue;
+                }
                 let open = |k: Option<&Vault>| k.and_then(|k| k.open(v)).and_then(|p| serde_json::from_slice::<String>(&p).ok());
                 if let Some(tok) = open(vault) {
                     if crate::discord::load_token().as_deref() != Some(tok.as_str()) {

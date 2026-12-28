@@ -266,6 +266,16 @@ pub fn share_system(text: String, title: Option<String>) -> Res {
     crate::host::get().share_text(&text, title.as_deref())
 }
 
+/// Shares or saves a picture the UI drew (`data`: base64 PNG).
+pub fn share_image(name: String, data: String, save: bool) -> Res {
+    use base64::Engine as _;
+    let png = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") || name.contains(['/', '\\']) || !name.ends_with(".png") {
+        return Err("not a picture".into());
+    }
+    crate::host::get().share_image(&png, &name, save)
+}
+
 /// Puts `text` on the clipboard (phone share menu, "Copy link").
 pub fn copy_text(text: String) -> Res {
     crate::host::get().write_clipboard(&text)

@@ -31,6 +31,8 @@
   import Donut from "./server/Donut.svelte";
   import Trend from "./server/Trend.svelte";
   import StayDetails from "./server/StayDetails.svelte";
+  import ChartButton from "./share/ChartButton.svelte";
+  import type { ChartCard } from "./share/chart-card";
   import AccessDialog from "./server/AccessDialog.svelte";
   import Messages from "./server/Messages.svelte";
   import { stayedFor, stayShare } from "../admin/retention";
@@ -66,6 +68,7 @@
   let ask = $state<AccessAsk | null>(null);
   /** Details behind an overview card. */
   let info = $state<"space" | "status" | "stay" | null>(null);
+  let stayView = $state<StayDetails>();
   let loading = $state(true);
   let error = $state<string | null>(null);
   let metric = $state<Metric>("accounts");
@@ -257,6 +260,22 @@
   const growth = $derived((series.values.at(-1) ?? 0) - (series.values[0] ?? 0));
   const spaceCap = $derived((st?.audio_cap_bytes ?? 0) + (st?.db_cap_bytes ?? 0));
   const fmtMetric = (v: number) => (metric === "space" ? fmtBytes(v) : String(v));
+
+  // ---- charts as pictures
+  function historyCard(): ChartCard {
+    return {
+      title: heroLabel, value: heroValue, sub: growth > 0 ? `${t("admin.history")}: +${fmtMetric(growth)}` : t("admin.history"),
+      chart: { kind: "line", ...series, fmt: metric === "space" ? fmtBytes : String },
+    };
+  }
+  function spaceCard(): ChartCard {
+    return { title: t("admin.space.title"), chart: { kind: "ring", slices: space, fmt: fmtBytes, total: fmtBytes(used) } };
+  }
+  // The picture leaves the dashboard: numbers instead of people's names.
+  function peopleSpaceCard(): ChartCard {
+    const slices = perPerson.map((s, i) => (s.color === OTHER ? s : { ...s, label: `#${i + 1}` }));
+    return { title: t("admin.people_space"), chart: { kind: "ring", slices, fmt: fmtBytes, total: fmtBytes(personTotal) } };
+  }
 
   // ---- who stays (needs the whole account list, so not before it is all here)
   let loadedAt = $state(Date.now());
@@ -644,7 +663,7 @@
   let topic = $state<Group | null>(null);
   // Escape and the phone's back gesture close an open dialog, not the page.
   $effect(() => {
-    const close = frameDraft ? () => (frameDraft = null) : ask ? () => (ask = null) : topic ? () => openTopic(null)
+    const close = app.chartCard ? () => (app.chartCard = null) : frameDraft ? () => (frameDraft = null) : ask ? () => (ask = null) : topic ? () => openTopic(null)
       : info ? () => (info = null) : badgeEdit ? () => (badgeEdit = null) : null;
     admin.closeDialog = close;
     // Also while typing in a field, where the app's own keys stay quiet.
@@ -1062,7 +1081,10 @@
   {:else}
     <div class="na">{t("admin.space.unknown")}</div>
   {/if}
-  <h3 class="dh">{t("admin.people_space")}</h3>
+  <div class="krow">
+    <h3 class="dh">{t("admin.people_space")}</h3>
+    {#if perPerson.length}<ChartButton card={peopleSpaceCard} />{/if}
+  </div>
   {#if perPerson.length}
     <Donut size={128} slices={perPerson} total={fmtBytes(personTotal)} />
   {:else}
@@ -1365,7 +1387,10 @@
             <div class="big">{heroValue}</div>
             <div class="klabel">{heroLabel}{#if growth > 0}{" · "}{t("admin.history")}: +{fmtMetric(growth)}{/if}</div>
           </div>
-          <Segmented value={metric} options={metricOptions} onpick={(v) => (metric = v)} />
+          <div class="hacts">
+            <Segmented value={metric} options={metricOptions} onpick={(v) => (metric = v)} />
+            {#if series.values.length > 1}<ChartButton card={historyCard} />{/if}
+          </div>
         </div>
         {#if series.values.length > 1}
           <Trend bare height={170} days={series.days} values={series.values} fmt={fmtMetric} />
@@ -1418,7 +1443,12 @@
 
 {#if info}
   <DetailDialog title={t(info === "space" ? "admin.space.title" : info === "stay" ? "admin.stay" : "admin.status")} close={() => (info = null)}>
-    <div class="dbody">{#if info === "space"}{@render spaceBody()}{:else if info === "stay"}<StayDetails {people} now={loadedAt} />{:else}{@render statusBody()}{/if}</div>
+    {#snippet actions()}
+      {#if (info === "space" && st) || info === "stay"}
+        <ChartButton box={app.compact ? 44 : 34} card={() => (info === "space" ? spaceCard() : stayView?.stepsCard())} />
+      {/if}
+    {/snippet}
+    <div class="dbody">{#if info === "space"}{@render spaceBody()}{:else if info === "stay"}<StayDetails bind:this={stayView} {people} now={loadedAt} />{:else}{@render statusBody()}{/if}</div>
   </DetailDialog>
 {/if}
 
@@ -1505,6 +1535,7 @@
   button.k:focus-visible, .trow:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hero { grid-column: span 2; grid-row: span 2; min-height: 326px; padding: 0; justify-content: space-between; }
   .htop { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 22px 0 26px; }
+  .hacts { display: flex; align-items: center; gap: 6px; }
   .big { font-size: calc(58px * var(--k)); font-weight: 800; line-height: 1.05; letter-spacing: -.03em; }
   .mid { margin-top: auto; padding-top: 26px; font-size: calc(46px * var(--k)); font-weight: 800; line-height: 1.1; letter-spacing: -.03em; }
   .klabel { font-size: var(--md); font-weight: 500; color: var(--dim); }

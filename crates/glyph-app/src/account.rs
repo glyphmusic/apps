@@ -1896,7 +1896,9 @@ pub fn discord_status(core: C) -> Value {
         "state": gw.state,
         "username": gw.username,
         "error": gw.error,
-        "has_token": glyph_core::discord::has_token(),
+        // Android presence uses the official Social SDK RPC and never reads
+        // or stores a Discord user token.
+        "has_token": !cfg!(target_os = "android") && glyph_core::discord::has_token(),
         "desktop_name": desktop_name,
         "signed_in": signed_in,
         "can_login": core.host.discord_can_login(),
@@ -1904,6 +1906,9 @@ pub fn discord_status(core: C) -> Value {
 }
 
 pub fn discord_set_token(core: C, token: String) -> Res<Value> {
+    if cfg!(target_os = "android") {
+        return Err("Android Rich Presence uses the installed Discord app (GX-DIS-002)".into());
+    }
     glyph_core::discord::save_token(&token).map_err(|e| e.to_string())?;
     core.host.discord_token_changed();
     if core.st().config.integrations.discord_sync_token {

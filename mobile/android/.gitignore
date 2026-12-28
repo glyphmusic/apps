@@ -2,6 +2,8 @@
 build/
 local.properties
 app/src/main/jniLibs/
+app/.cxx/
+app/libs/*.aar
 
 # Built WebView UI synced from glyph-ui/dist
 app/src/main/assets/ui/

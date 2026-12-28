@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** Steps of the accent colour, strongest genre first (also in the shared picture). */
+  export const SHADES = [1, 0.78, 0.6, 0.46, 0.34, 0.25];
+</script>
+
 <script lang="ts">
   // Top genres as a ring chart (like yearly recaps show them): one slice per
   // genre in pink steps, the rest of the ring stays a faint track. Next to it
@@ -9,7 +14,6 @@
 
   let { genres, onpref }: { genres: WeightedTag[]; onpref: (name: string, cur: number, target: 1 | -1) => void } = $props();
 
-  const SHADES = [1, 0.78, 0.6, 0.46, 0.34, 0.25];
   const R = 52;
   const C = 2 * Math.PI * R;
   const GAP = 2.5;

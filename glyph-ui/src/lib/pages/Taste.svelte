@@ -32,7 +32,10 @@
   import Evolution from "./taste/Evolution.svelte";
   import { clearSound } from "../audio-intelligence.svelte";
   import SoundProfile from "./taste/SoundProfile.svelte";
-  import GenreDonut from "./taste/GenreDonut.svelte";
+  import GenreDonut, { SHADES } from "./taste/GenreDonut.svelte";
+  import ChartButton from "./share/ChartButton.svelte";
+  import { artistRow } from "./stats/cards";
+  import type { ChartCard } from "./share/chart-card";
   import MoodRadar from "./taste/MoodRadar.svelte";
   import DayClock from "./taste/DayClock.svelte";
   import ArtistPodium from "./stats/ArtistPodium.svelte";
@@ -221,6 +224,27 @@
   const intentTags = $derived(
     [...new Set([...(profile?.intent?.focus_genres ?? []), ...(profile?.intent?.focus_moods ?? [])])].slice(0, 5),
   );
+  // Charts as pictures.
+  function genresCard(): ChartCard {
+    const all = profile!.top_genres;
+    return { title: t("taste.genres.title"), chart: {
+      kind: "ring", total: `${all[0].share_pct}%`, whole: Math.max(100, all.reduce((s, g) => s + g.share_pct, 0)),
+      slices: all.slice(0, SHADES.length).map((g, i) => ({ label: g.name, value: g.share_pct, color: "var(--accent)", alpha: SHADES[i] })),
+    } };
+  }
+  function moodsCard(): ChartCard {
+    const moods = profile!.moods.slice(0, 8);
+    return { title: t("taste.moods.title"), chart: moods.length >= 3
+      ? { kind: "radar", axes: moods.map((m) => ({ name: m.name, value: m.score, note: `${m.share_pct}%` })) }
+      : { kind: "bars", rows: moods.map((m) => ({ name: m.name, share: m.share_pct / 100 })) } };
+  }
+  function dayCard(): ChartCard {
+    const v = profile!.habits.time_of_day, sum = Math.max(1, v.reduce((a, b) => a + b, 0)), max = Math.max(1, ...v);
+    return { title: t("taste.habits.time_title"), chart: { kind: "bars", rows: v.map((x, i) => ({ name: periodLabels[i], share: x / sum, fill: x / max, note: periodHours[i] })) } };
+  }
+  function likesCard(): ChartCard {
+    return { title: t("taste.likes.title"), chart: { kind: "list", round: true, rows: profile!.liked_artists.slice(0, 10).map((a) => artistRow(a.name, { sub: a.genres.slice(0, 2).join(" · ") })) } };
+  }
   const empty = $derived(
     !!profile &&
       profile.signals_count === 0 &&
@@ -322,7 +346,9 @@
                moods and the live session, then habits, then what you avoid. -->
           <div class="two">
             <section class="sec">
-              <SectionTitle icon="thumbs-up" title={t("taste.likes.title")} />
+              <SectionTitle icon="thumbs-up" title={t("taste.likes.title")}>
+                {#if profile.liked_artists.length}<ChartButton card={likesCard} />{/if}
+              </SectionTitle>
               <div class="card list">
                 {#if !profile.liked_artists.length}
                   <div class="muted">{t("taste.likes.empty")}</div>
@@ -346,7 +372,9 @@
               </div>
             </section>
             <section class="sec">
-              <SectionTitle icon="music-2" title={t("taste.genres.title")} />
+              <SectionTitle icon="music-2" title={t("taste.genres.title")}>
+                {#if profile.top_genres.length}<ChartButton card={genresCard} />{/if}
+              </SectionTitle>
               <div class="card">
                 {#if !profile.top_genres.length}
                   <div class="muted gpad">{t("taste.genres.empty")}</div>
@@ -359,7 +387,9 @@
 
           <div class="two">
             <section class="sec">
-              <SectionTitle icon="sparkles" title={t("taste.moods.title")} />
+              <SectionTitle icon="sparkles" title={t("taste.moods.title")}>
+                {#if profile.moods.length}<ChartButton card={moodsCard} />{/if}
+              </SectionTitle>
               <div class="card pad">
                 {#if !profile.moods.length}
                   <div class="muted">{t("taste.moods.empty")}</div>
@@ -428,7 +458,9 @@
 
           <div class="two">
             <section class="sec">
-              <SectionTitle icon="clock" title={t("taste.habits.time_title")} />
+              <SectionTitle icon="clock" title={t("taste.habits.time_title")}>
+                {#if profile.habits.time_of_day.some((v) => v > 0)}<ChartButton card={dayCard} />{/if}
+              </SectionTitle>
               <div class="card cbox">
                 <DayClock
                   values={profile.habits.time_of_day}

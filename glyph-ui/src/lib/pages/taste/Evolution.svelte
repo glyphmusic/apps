@@ -1,6 +1,9 @@
 <script lang="ts">
   import { t, getLang } from "../../i18n.svelte";
   import SectionTitle from "../../components/SectionTitle.svelte";
+  import ChartButton from "../share/ChartButton.svelte";
+  import { artistRow } from "../stats/cards";
+  import type { ChartCard } from "../share/chart-card";
   import { press } from "../../ui.svelte";
   import { fmtListen } from "../stats/types";
   import { monthGenres } from "../home/shelves";
@@ -18,11 +21,18 @@
   const label = (month: string) => formatter.format(new Date(month + "-01T12:00:00"));
   const pct = $derived(new Intl.NumberFormat(getLang(), { style: "percent", maximumFractionDigits: 0 }));
   const delta = $derived(new Intl.NumberFormat(getLang(), { signDisplay: "exceptZero", maximumFractionDigits: 0 }));
+  function card(): ChartCard {
+    const sub = label(current.month);
+    if (genres.length) return { title: t("taste.genres.title"), sub, chart: { kind: "bars", rows: genres.map((g) => ({ name: g.name, share: g.share })) } };
+    return { title: t("stats.top_artists"), sub, chart: { kind: "list", round: true, rows: current.artists.slice(0, 4).map(([name, ms]) => artistRow(name, { note: fmtListen(ms) })) } };
+  }
 </script>
 
 {#if current}
   <section>
-    <SectionTitle icon="chart-column" title={t("evolution.title")} />
+    <SectionTitle icon="chart-column" title={t("evolution.title")}>
+      {#if genres.length || current.artists.length}<ChartButton {card} />{/if}
+    </SectionTitle>
     <div class="history">
       <div class="tabs">
         {#each months as month (month.month)}

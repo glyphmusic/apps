@@ -22,6 +22,7 @@ def glyphVersionCode = glyphVersion.tokenize("-")[0].tokenize(".").collect { it 
 // Island natively without colliding with Spotify or YouTube Music.
 def isHyperos = project.hasProperty("hyperos")
 def isOriginos = project.hasProperty("originos")
+def discordSocialSdk = file("libs/discord_partner_sdk.aar")
 
 android {
     namespace = "app.glyph"
@@ -34,6 +35,14 @@ android {
         versionCode = glyphVersionCode
         versionName = glyphVersion
         manifestPlaceholders = [appLabel: "Glyph"]
+        ndk {
+            abiFilters "arm64-v8a", "x86_64"
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DGLYPH_HAS_DISCORD_SOCIAL_SDK=${discordSocialSdk.exists() ? 'ON' : 'OFF'}"
+            }
+        }
     }
 
     buildTypes {
@@ -66,6 +75,19 @@ android {
             useLegacyPackaging = false
         }
     }
+
+    // Discord supplies the official Social SDK as a local AAR. Put
+    // discord_partner_sdk.aar in app/libs to enable Android Rich Presence.
+    // The bridge also builds without it so normal builds stay usable.
+    buildFeatures {
+        prefab true
+    }
+    externalNativeBuild {
+        cmake {
+            path file("src/main/cpp/CMakeLists.txt")
+            version "3.22.1"
+        }
+    }
 }
 
 dependencies {
@@ -78,6 +100,10 @@ dependencies {
     // Glyph's pages in Android Auto (CarScreens).
     implementation "androidx.car.app:app:1.8.0"
     implementation "androidx.car.app:app-projected:1.8.0"
+
+    if (discordSocialSdk.exists()) {
+        implementation files(discordSocialSdk)
+    }
 }
 
 // Copy the built Svelte UI (glyph-ui/dist) into assets/ui/ before packaging.

@@ -6,6 +6,8 @@
   import { eligible, libraryPool } from "../../smart-library.svelte";
   import Button from "../../components/Button.svelte";
   import SectionTitle from "../../components/SectionTitle.svelte";
+  import ChartButton from "../share/ChartButton.svelte";
+  import type { ChartCard } from "../share/chart-card";
 
   const pool = $derived(libraryPool().filter(eligible()).filter((tr) => soundProfile(tr)));
   const current = $derived(app.player.current);
@@ -20,11 +22,16 @@
     [t("sound.bass"), data.bass], [t("sound.percussion"), data.percussion],
     [t("sound.voice"), data.vocal],
   ] as const : []);
+  function card(): ChartCard {
+    return { title: song.title, sub: artistLine(song), chart: { kind: "bars", rows: metrics.map(([name, share]) => ({ name, share })) } };
+  }
 </script>
 
 {#if sound.enabled}
   <section>
-    <SectionTitle icon="activity" title={t("sound.title")} />
+    <SectionTitle icon="activity" title={t("sound.title")}>
+      {#if song && data}<ChartButton {card} />{/if}
+    </SectionTitle>
     <div class="sound">
       {#if song && data}
         <div class="row"><strong class="trunc" use:watchArtists={song}>{song.title} · {artistLine(song)}</strong>

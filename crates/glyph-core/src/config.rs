@@ -1052,7 +1052,9 @@ impl Default for IntegrationsConfig {
             discord_client_id: String::new(),
             discord_relay: true,
             discord_desktop_mode: "local".to_string(),
-            discord_mobile_mode: "relay".to_string(),
+            // Android uses the official Discord Social SDK RPC by default.
+            // Other clients keep Desktop Relay as their safe default.
+            discord_mobile_mode: if cfg!(target_os = "android") { "direct" } else { "relay" }.to_string(),
             discord_sync_token: false,
         }
     }

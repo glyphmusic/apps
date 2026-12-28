@@ -92,6 +92,11 @@ public class MainActivity extends AppCompatActivity {
 
     static {
         System.loadLibrary("glyph_android");
+        try {
+            System.loadLibrary("glyph_discord_bridge");
+        } catch (UnsatisfiedLinkError e) {
+            Log.w("glyph", "Discord Social SDK bridge is not available", e);
+        }
     }
 
     private static final String APP_ORIGIN = "https://glyph.localhost";
@@ -132,8 +137,12 @@ public class MainActivity extends AppCompatActivity {
     private native void nativeLibraryResend();
     /** The file chosen in gpuiPickFile (a copy in the cache), or null. */
     private static native void nativeFilePicked(String path);
-    /** Discord token captured from the in-app Discord login WebView. */
-    private static native void nativeDiscordToken(String token);
+    private static native void nativeDiscordSetPresence(
+            String appId, String title, String artist, String album, String coverUrl,
+            boolean playing, long positionMs, long durationMs, String partyId,
+            int partyMembers, int partyMax, String joinUrl);
+    private static native void nativeDiscordClearPresence();
+    private static native void nativeDiscordRunCallbacks();
 
     /** Started activities (MainActivity / ShareActivity) on the main thread; pauseTimers only when 0. */
     private static int visibleActivities;
@@ -299,6 +308,7 @@ public class MainActivity extends AppCompatActivity {
         // scripts cannot call Rust too early: showing the page needs this
         // thread, so they only run once onCreate has returned.
         setupWebView();
+        initDiscordSocialSdk();
         nativeInit(this, getFilesDir().getAbsolutePath(), isSheet());
 
         connectivity = getSystemService(ConnectivityManager.class);
@@ -1941,158 +1951,36 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    /**
-     * Opens a temporary full-screen WebView dialog to discord.com/login so the
-     * user can sign in and capture their Discord token locally without manual
-     * copying. Cookies and storage are cleared once the token is captured.
-     */
-    public void gpuiDiscordLogin() {
-        runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed()) {
-                return;
-            }
-            android.app.Dialog dialog = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-            android.widget.LinearLayout root = new android.widget.LinearLayout(this);
-            root.setOrientation(android.widget.LinearLayout.VERTICAL);
-            root.setBackgroundColor(Color.parseColor("#111214"));
+    /** Connects the official Discord Social SDK to this Android activity. */
+    private void initDiscordSocialSdk() {
+        try {
+            Class<?> init = Class.forName("com.discord.socialsdk.DiscordSocialSdkInit");
+            java.lang.reflect.Method setActivity = init.getMethod("setEngineActivity", android.app.Activity.class);
+            setActivity.invoke(null, this);
+        } catch (ClassNotFoundException ignored) {
+            // The optional AAR is absent in local builds.
+        } catch (Exception e) {
+            Log.w("glyph", "Could not initialize Discord Social SDK", e);
+        }
+    }
 
-            // Compact top bar with title and close button.
-            android.widget.LinearLayout bar = new android.widget.LinearLayout(this);
-            bar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-            bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            int pad = Math.round(12 * getResources().getDisplayMetrics().density);
-            bar.setPadding(pad, pad, pad, pad);
-            bar.setBackgroundColor(Color.parseColor("#18191c"));
+    /** Sends the current track to the official Discord Android RPC bridge. */
+    public void gpuiDiscordSetPresence(String appId, String title, String artist,
+            String album, String coverUrl, boolean playing, long positionMs,
+            long durationMs, String partyId, int partyMembers, int partyMax,
+            String joinUrl) {
+        nativeDiscordSetPresence(appId, title, artist, album, coverUrl, playing,
+                positionMs, durationMs, partyId, partyMembers, partyMax, joinUrl);
+    }
 
-            android.widget.TextView title = new android.widget.TextView(this);
-            title.setText("Discord");
-            title.setTextColor(Color.WHITE);
-            title.setTextSize(16f);
-            android.widget.LinearLayout.LayoutParams tp = new android.widget.LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            bar.addView(title, tp);
+    /** Removes Glyph's activity from Discord. */
+    public void gpuiDiscordClearPresence() {
+        nativeDiscordClearPresence();
+    }
 
-            android.widget.Button closeBtn = new android.widget.Button(this);
-            closeBtn.setText("Close");
-            closeBtn.setTextColor(Color.WHITE);
-            closeBtn.setBackgroundColor(Color.TRANSPARENT);
-            bar.addView(closeBtn);
-            root.addView(bar, new android.widget.LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            WebView loginWv = new WebView(this);
-            WebSettings ws = loginWv.getSettings();
-            ws.setJavaScriptEnabled(true);
-            ws.setDomStorageEnabled(true);
-            ws.setDatabaseEnabled(true);
-            ws.setUserAgentString(
-                    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
-            root.addView(loginWv, new android.widget.LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-            final java.util.concurrent.atomic.AtomicBoolean captured = new java.util.concurrent.atomic.AtomicBoolean(false);
-            Runnable cleanupAndClose = () -> {
-                try {
-                    loginWv.stopLoading();
-                    loginWv.loadUrl("about:blank");
-                    loginWv.clearHistory();
-                    loginWv.clearCache(true);
-                    loginWv.destroy();
-                } catch (Exception ignored) {
-                }
-                if (dialog.isShowing()) {
-                    dialog.dismiss();
-                }
-            };
-
-            closeBtn.setOnClickListener(v -> cleanupAndClose.run());
-            dialog.setOnCancelListener(d -> cleanupAndClose.run());
-
-            final String hookJs =
-                    "(function(){"
-                    + "if(window.__glyphHooked)return;window.__glyphHooked=true;"
-                    + "function send(t){if(!t)return;t=String(t).trim().replace(/^\"|\"$/g,'');"
-                    + "if(t.length>20&&!t.startsWith('Bot ')&&!t.startsWith('Bearer ')&&t!=='null'&&t!=='undefined'){"
-                    + "try{GlyphDiscordLogin.onToken(t);}catch(e){}}}"
-                    + "var origSet=XMLHttpRequest.prototype.setRequestHeader;"
-                    + "XMLHttpRequest.prototype.setRequestHeader=function(k,v){"
-                    + "if(String(k).toLowerCase()==='authorization')send(v);"
-                    + "return origSet.apply(this,arguments);};"
-                    + "var origFetch=window.fetch;"
-                    + "if(origFetch){window.fetch=function(u,init){"
-                    + "try{var h=init&&init.headers;if(h){"
-                    + "if(typeof h.get==='function'){send(h.get('Authorization')||h.get('authorization'));}"
-                    + "else{send(h.Authorization||h.authorization);}"
-                    + "}}catch(e){}return origFetch.apply(this,arguments);};}"
-                    + "function checkStorage(){try{"
-                    + "var f=document.createElement('iframe');f.style.display='none';document.body.appendChild(f);"
-                    + "var t=f.contentWindow&&f.contentWindow.localStorage&&f.contentWindow.localStorage.token;"
-                    + "f.remove();if(t)send(t);"
-                    + "}catch(e){}}"
-                    + "if(location.pathname.indexOf('/channels')===0||location.pathname.indexOf('/app')===0){checkStorage();}"
-                    + "})();";
-
-            loginWv.addJavascriptInterface(new Object() {
-                @JavascriptInterface
-                public void onToken(String raw) {
-                    if (raw == null || raw.trim().isEmpty()) {
-                        return;
-                    }
-                    if (!captured.compareAndSet(false, true)) {
-                        return;
-                    }
-                    final String tok = raw.trim();
-                    runOnUiThread(() -> {
-                        nativeDiscordToken(tok);
-                        cleanupAndClose.run();
-                    });
-                }
-            }, "GlyphDiscordLogin");
-
-            loginWv.setWebViewClient(new WebViewClient() {
-                @Override
-                public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                    Uri u = request.getUrl();
-                    if (u != null && u.getHost() != null && u.getHost().endsWith("discord.com")
-                            && u.getPath() != null && u.getPath().startsWith("/api/")) {
-                        Map<String, String> headers = request.getRequestHeaders();
-                        if (headers != null) {
-                            String auth = headers.get("Authorization");
-                            if (auth == null) {
-                                auth = headers.get("authorization");
-                            }
-                            if (auth != null && auth.length() > 20
-                                    && !auth.startsWith("Bot ") && !auth.startsWith("Bearer ")) {
-                                if (captured.compareAndSet(false, true)) {
-                                    final String tok = auth.trim();
-                                    runOnUiThread(() -> {
-                                        nativeDiscordToken(tok);
-                                        cleanupAndClose.run();
-                                    });
-                                }
-                            }
-                        }
-                    }
-                    return super.shouldInterceptRequest(view, request);
-                }
-
-                @Override
-                public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                    super.onPageStarted(view, url, favicon);
-                    view.evaluateJavascript(hookJs, null);
-                }
-
-                @Override
-                public void onPageFinished(WebView view, String url) {
-                    super.onPageFinished(view, url);
-                    view.evaluateJavascript(hookJs, null);
-                }
-            });
-
-            dialog.setContentView(root);
-            dialog.show();
-            loginWv.loadUrl("https://discord.com/login");
-        });
+    /** Runs pending callbacks from the official Discord Social SDK. */
+    public void gpuiDiscordRunCallbacks() {
+        nativeDiscordRunCallbacks();
     }
 
     /**
@@ -2265,6 +2153,64 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception ignored) {
             }
         });
+    }
+
+    /**
+     * Saves a picture to Pictures/Glyph, or opens the share sheet with it.
+     * Before Android 10 saving needs a storage permission, so the share sheet
+     * opens there too.
+     */
+    public boolean gpuiShareImage(byte[] png, String name, boolean save) {
+        try {
+            if (save && Build.VERSION.SDK_INT >= 29) {
+                return saveImage(png, name);
+            }
+            java.io.File dir = new java.io.File(getCacheDir(), "shared");
+            java.io.File[] old = dir.listFiles();
+            if (old != null) {
+                long hourAgo = System.currentTimeMillis() - 3_600_000L;
+                for (java.io.File f : old) {
+                    if (f.lastModified() < hourAgo) {
+                        f.delete();
+                    }
+                }
+            }
+            dir.mkdirs();
+            java.io.File file = new java.io.File(dir, name);
+            try (java.io.OutputStream out = new java.io.FileOutputStream(file)) {
+                out.write(png);
+            }
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".shared", file);
+            Intent send = new Intent(Intent.ACTION_SEND)
+                    .setType("image/png")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(ClipData.newRawUri(name, uri));
+            startActivity(Intent.createChooser(send, null));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    private boolean saveImage(byte[] png, String name) {
+        android.content.ContentResolver files = getContentResolver();
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/png");
+        v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Glyph");
+        Uri uri = files.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+        if (uri == null) {
+            return false;
+        }
+        try (java.io.OutputStream out = files.openOutputStream(uri)) {
+            out.write(png);
+            return true;
+        } catch (Exception e) {
+            files.delete(uri, null, null);
+            return false;
+        }
     }
 
     /** Glyph's own notifications from Rust (`notify.rs`): one notice as JSON. */

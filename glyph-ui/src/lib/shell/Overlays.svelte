@@ -11,6 +11,7 @@
   const loadAddSongsSheet: LazyLoader = () => import("../compact/AddSongsSheet.svelte");
   const loadTimeline: LazyLoader<any> = () => import("../pages/lists/Timeline.svelte");
   const loadArtistAbout: LazyLoader<any> = () => import("../pages/lists/ArtistAbout.svelte");
+  const loadShareChart: LazyLoader<any> = () => import("../pages/share/ShareChart.svelte");
   const loadAddShared: LazyLoader = () => import("../overlays/AddShared.svelte");
   const loadWrongSongModal: LazyLoader = () => import("../overlays/WrongSongModal.svelte");
   const loadConfirmDialog: LazyLoader = () => import("../overlays/ConfirmDialog.svelte");
@@ -86,6 +87,7 @@
 {#if app.identifyOpen}<Lazy load={loadIdentify} onfail={() => (app.identifyOpen = false)} />{/if}
 {#if app.timelinePlays}<Lazy load={loadTimeline} props={{ plays: app.timelinePlays }} onfail={() => (app.timelinePlays = null)} />{/if}
 {#if app.artistAbout}<Lazy load={loadArtistAbout} props={{ details: app.artistAbout }} onfail={() => (app.artistAbout = null)} />{/if}
+{#if app.chartCard}{#key app.chartCard}<Lazy load={loadShareChart} props={{ card: app.chartCard }} onfail={() => (app.chartCard = null)} />{/key}{/if}
 {#if app.compact && checkedPlaylist}{#key checkedPlaylist.id}<Lazy load={loadPlaylistDoctor} props={{ playlist: checkedPlaylist }} onfail={() => (app.playlistCheckId = null)} />{/key}{/if}
 {#if app.compact && app.addSongsOpen}<Lazy load={loadAddSongsSheet} onfail={() => (app.addSongs = null)} />{/if}
 {#if collab.inviteFor}<Lazy load={loadCollabDialog} onfail={() => (collab.inviteFor = null)} />{/if}

@@ -527,6 +527,7 @@ export function installAndroidBack() {
     if (app.identifyOpen) { app.identifyOpen = false; return true; }
     if (app.playlistCheckId) { app.playlistCheckId = null; return true; }
     if (app.timelinePlays) { app.timelinePlays = null; return true; }
+    if (app.chartCard) { app.chartCard = null; return true; }
     if (app.artistAbout) { app.artistAbout = null; return true; }
     if (app.addSongs) { app.addSongs = null; return true; }
     if (collab.accept) { collab.accept = null; return true; }

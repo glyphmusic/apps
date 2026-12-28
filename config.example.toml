@@ -125,7 +125,9 @@ discord_presence = false
 # discord_relay = true
 # On desktop: "local" (locally installed Discord desktop app via IPC) or "direct" (Discord Gateway with a Discord token).
 # discord_desktop_mode = "local"
-# On mobile / web: "relay" (through Glyph Desktop) or "direct" (Discord Gateway with a Discord token).
+# On mobile / web: "relay" (through Glyph Desktop) or "direct". Android direct
+# mode uses the official Discord Social SDK and the installed Discord app. Web
+# direct mode uses a local Discord token.
 # discord_mobile_mode = "relay"
 # Opt-in (at your own risk): sync the Discord token end-to-end encrypted in your Glyph account.
 # discord_sync_token = false

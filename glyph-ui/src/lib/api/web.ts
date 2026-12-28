@@ -29,6 +29,7 @@ import { PREFIX as SHARE_PREFIX, decodeShare, encodeShare, shareLinkId } from ".
 import { css, themeColors } from "../theme";
 import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings, isSettingsCode, settingsToJson } from "./settings-share";
 import { WebEngine } from "./web-player";
+import { pwa } from "../pwa.svelte";
 import { ERROR_CODES } from "../errors";
 import { WebStats } from "./web-stats";
 import { parseImportLink, readImportLink } from "./web-import";
@@ -325,6 +326,7 @@ export class WebBackend implements Backend {
     });
     this.syncWebDiscord();
     this.engine = new WebEngine({
+      phone: pwa.mobile,
       signedIn: () => this.account.isSignedIn(),
       backupAudio: (id, quality, signal) =>
         this.account.withToken((token) => server.youtubeAudio(token, id, quality, signal)),
@@ -1230,7 +1232,9 @@ export class WebBackend implements Backend {
     if (this.streamRetries < 2 && !["embed_unsupported", "server_audio"].includes(reason)) {
       const gen = ++this.gen;
       this.loaded = false;
-      this.engine.stop();
+      // Without any sound a phone would put the page to sleep before the retry.
+      if (typeof document !== "undefined" && document.hidden) this.engine.beginTransition();
+      else this.engine.stop();
       this.setStatus("loading");
       this.retryPosition = at;
       const { priority, youtubeOnly } = this.resolveParams();
@@ -1687,6 +1691,8 @@ export class WebBackend implements Backend {
     on("nexttrack", () => this.advance(false));
     on("previoustrack", () => this.handlers.previous({}));
     on("seekto", (d) => d.seekTime != null && this.handlers.seek({ position: d.seekTime }));
+    // iOS shows these two instead of the previous and next buttons.
+    if (pwa.ios) return;
     on("seekbackward", (d) => this.handlers.seek({ position: Math.max(0, this.player.position - (d.seekOffset ?? 10)) }));
     on("seekforward", (d) => this.handlers.seek({ position: this.player.position + (d.seekOffset ?? 10) }));
   }

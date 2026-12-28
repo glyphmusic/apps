@@ -5,6 +5,8 @@
   import { getLang, t, tf } from "../../i18n.svelte";
   import { cohorts, DAY_MS, stayedFor, stayShare, typicalStay, type Stay } from "../../admin/retention";
   import type { AdminAccountRow } from "../../admin/api";
+  import ChartButton from "../share/ChartButton.svelte";
+  import type { BarRow, ChartCard } from "../share/chart-card";
   let { people, now }: { people: AdminAccountRow[]; now: number } = $props();
 
   const STEPS = [1, 3, 7, 14, 30, 60, 90];
@@ -18,6 +20,15 @@
   function span(ms: number): string {
     return ms < 2 * DAY_MS ? tf("admin.dur.h", { n: Math.round(ms / 3_600_000) }) : tf("admin.dur.d", { n: Math.round(ms / DAY_MS) });
   }
+  const note = (s: Stay) => (stayShare(s) == null ? t("admin.stay.soon") : tf("admin.stay.of", { n: s.stayed, m: s.of }));
+  const row = (name: string, s: Stay): BarRow => ({ name, share: stayShare(s), note: note(s) });
+  /** The first chart as a picture (the button sits in the dialog's header). */
+  export function stepsCard(): ChartCard {
+    return { title: t("admin.stay"), chart: { kind: "bars", rows: steps.map((s) => row(label(s.days), s)) } };
+  }
+  function monthsCard(): ChartCard {
+    return { title: t("admin.stay.cohorts"), chart: { kind: "bars", rows: months.map((m) => row(monthName(m.month), m.week)) } };
+  }
 </script>
 
 {#snippet bar(name: string, s: Stay)}
@@ -26,7 +37,7 @@
     <span class="name">{name}</span>
     <span class="track"><i style:width="{(share ?? 0) * 100}%"></i></span>
     <span class="pct">{share == null ? "" : `${Math.round(share * 100)}%`}</span>
-    <span class="of">{share == null ? t("admin.stay.soon") : tf("admin.stay.of", { n: s.stayed, m: s.of })}</span>
+    <span class="of">{note(s)}</span>
   </div>
 {/snippet}
 
@@ -37,7 +48,10 @@
   <div><span>{t("admin.stay.gone")}</span><b>{gone}</b></div>
 </div>
 
-<h3>{t("admin.stay.cohorts")}</h3>
+<div class="hd">
+  <h3>{t("admin.stay.cohorts")}</h3>
+  {#if months.length}<ChartButton card={monthsCard} />{/if}
+</div>
 <div class="rows">{#each months as m (m.month)}{@render bar(monthName(m.month), m.week)}{/each}</div>
 
 <p>{t("admin.stay.note")}</p>
@@ -54,7 +68,8 @@
   .facts { padding: 2px 14px; border-radius: 12px; background: rgba(255, 255, 255, .045); }
   .facts div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; font-size: var(--sm); color: var(--text); }
   .facts div + div { border-top: 1px solid rgba(255, 255, 255, .06); }
-  h3 { margin: 6px 0 0; font-size: var(--md); font-weight: 600; color: var(--text); }
+  .hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; }
+  h3 { margin: 0; font-size: var(--md); font-weight: 600; color: var(--text); }
   p { margin: 0; font-size: var(--xs); line-height: 1.45; color: var(--faint); }
   :global(html.compact) .row { grid-template-columns: minmax(0, 104px) minmax(30px, 1fr) 40px minmax(56px, auto); gap: 8px; }
 </style>

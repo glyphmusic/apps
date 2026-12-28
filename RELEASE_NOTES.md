@@ -1,3 +1,13 @@
+# Glyph 0.21.5 - 2026-12-28
+
+- Web player on iPhone, iPad and Android: signed in, YouTube songs keep playing when the screen is locked or another app is open, and the queue goes on by itself. They now come through the Glyph server there, with the YouTube player as the backup. Without an account, only songs from direct sources can play in the background.
+- Web player on iPhone and iPad: the lock screen shows the previous and next song buttons instead of the 10 second jumps.
+- The charts and top lists in Your stats, the yearly recap and Your taste have a share button: it makes a picture of them to save, copy or share, in the language of the app. Top songs come with their covers, top artists with their photos.
+- Server admins can do the same with the charts of the server dashboard: history, storage and who stays. Pictures of the storage per person show numbers instead of names.
+- Android Discord Rich Presence now uses Discord's official Social SDK. It no longer opens a WebView login or stores a Discord user token. Discord must be installed and signed in on the phone.
+- Android media controls: toggling repeat, shuffle, speed or like in the notification no longer resets the progress bar to 0:00 while the song keeps playing.
+- There is still no macOS version of this update. Glyph on a Mac keeps working and stays on the version it has.
+
 # Glyph 0.21.4 - 2026-12-25
 
 - YouTube songs no longer stop in the middle with GX-SRC-003 when the server has a short problem and neither r-dlp nor yt-dlp is installed. Before, Glyph switched YouTube to this device for ten minutes, where it could not play at all.

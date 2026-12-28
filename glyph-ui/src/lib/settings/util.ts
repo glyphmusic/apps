@@ -42,7 +42,12 @@ export async function readClipboard(): Promise<string> {
 
 /** Hands a text to the user as a file (browser download; the Tauri side may show a save dialog instead). */
 export function saveText(name: string, text: string, mime = "text/plain") {
-  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  saveBlob(name, new Blob([text], { type: mime }));
+}
+
+/** The same for any file, for example a picture. */
+export function saveBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();

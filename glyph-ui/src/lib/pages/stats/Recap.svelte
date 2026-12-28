@@ -20,6 +20,8 @@
   import Skeleton from "../../components/Skeleton.svelte";
   import { ink } from "../../ui.svelte";
   import Tile from "./Tile.svelte";
+  import ChartButton from "../share/ChartButton.svelte";
+  import { artistsCard, songsCard } from "./cards";
   import { fmtListen, peakOf, type StatsRecap } from "./types";
 
   let { year, onback }: { year: string; onback: () => void } = $props();
@@ -86,7 +88,9 @@
     </div>
 
     <section class="sec">
-      <SectionTitle icon="users" title={t("recap.top_artists")} accent={t("hl.top")} />
+      <SectionTitle icon="users" title={t("recap.top_artists")} accent={t("hl.top")}>
+        {#if data.top_artists.length}<ChartButton card={() => artistsCard(data!.top_artists.slice(0, 5), t("recap.top_artists"), year)} />{/if}
+      </SectionTitle>
       <div class="card list rise-list">
         {#each data.top_artists.slice(0, 5) as a, i (a.name)}
           <button class="arow" onclick={() => app.openArtistPage(a.name)}>
@@ -100,7 +104,9 @@
     </section>
 
     <section class="sec">
-      <SectionTitle icon="music-2" title={t("recap.top_songs")} accent={t("hl.top")} />
+      <SectionTitle icon="music-2" title={t("recap.top_songs")} accent={t("hl.top")}>
+        {#if songs.length}<ChartButton card={() => songsCard(data!.top_tracks, t("recap.top_songs"), year)} />{/if}
+      </SectionTitle>
       <div class="card rows rise-list">
         {#each songs.slice(0, 10) as _, i (i)}
           {#if app.compact}

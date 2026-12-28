@@ -40,6 +40,9 @@
   import HourClock from "./stats/HourClock.svelte";
   import WeekDots from "./stats/WeekDots.svelte";
   import MonthLine from "./stats/MonthLine.svelte";
+  import ChartButton from "./share/ChartButton.svelte";
+  import type { ChartCard } from "./share/chart-card";
+  import { artistsCard, songsCard } from "./stats/cards";
   import Recap from "./stats/Recap.svelte";
   import { statsState } from "./stats/stats.svelte";
   import { fmtListen, peakOf, type StatsRange, type StatsSummary } from "./stats/types";
@@ -93,6 +96,18 @@
   const months = $derived((data?.months ?? []).slice(-12));
   const jamPeople = $derived(data?.jam_people ?? []);
   const maxJ = $derived(Math.max(1, jamPeople[0]?.ms ?? 1));
+  // Charts as pictures: each names the time it covers.
+  const rangeName = $derived(t(RANGES.find(([r]) => r === (data?.range ?? statsState.range))![1]));
+  function hoursCard(): ChartCard {
+    return { title: t("stats.by_hour"), sub: rangeName, chart: { kind: "hours", values: data!.hours, middle: peakH == null ? "" : `${String(peakH).padStart(2, "0")}:00` } };
+  }
+  function weekCard(): ChartCard {
+    const v = data!.weekdays, sum = Math.max(1, v.reduce((a, b) => a + b, 0)), max = Math.max(1, ...v);
+    return { title: t("stats.by_weekday"), sub: rangeName, chart: { kind: "bars", rows: v.map((x, i) => ({ name: t(WD[i]), share: x / sum, fill: x / max, note: fmtListen(x) })) } };
+  }
+  function monthsCard(): ChartCard {
+    return { title: t("stats.history"), chart: { kind: "line", days: months.map((m) => m.month), values: months.map((m) => m.ms), fmt: fmtListen } };
+  }
   const rangeOptions = $derived(RANGES.map(([value, key]) => ({ value, label: t(key) })));
 </script>
 
@@ -143,7 +158,9 @@
       </div>
 
       <section class="sec">
-        <SectionTitle icon="users" title={t("stats.top_artists")} accent={t("hl.top")} />
+        <SectionTitle icon="users" title={t("stats.top_artists")} accent={t("hl.top")}>
+          {#if data.top_artists.length}<ChartButton card={() => artistsCard(data!.top_artists, t("stats.top_artists"), rangeName)} />{/if}
+        </SectionTitle>
         <div class="card list rise-list">
           <ArtistPodium items={data.top_artists.slice(0, 3).map((a) => ({ name: a.name, sub: fmtListen(a.ms) }))} />
           {#each data.top_artists.slice(3, 10) as a, i (a.name)}
@@ -159,7 +176,9 @@
       </section>
 
       <section class="sec">
-        <SectionTitle icon="music-2" title={t("stats.top_songs")} accent={t("hl.top")} />
+        <SectionTitle icon="music-2" title={t("stats.top_songs")} accent={t("hl.top")}>
+          {#if songs.length}<ChartButton card={() => songsCard(data!.top_tracks, t("stats.top_songs"), rangeName)} />{/if}
+        </SectionTitle>
         <div class="card rows rise-list">
           {#each data.top_tracks.slice(0, 10) as x, i (i)}
             {#if app.compact}
@@ -193,18 +212,18 @@
 
       <div class="when">
         <div class="card cbox wh">
-          <div class="ch"><SectionTitle icon="clock" title={peakH != null ? tf("stats.by_hour_peak", { h: `${String(peakH).padStart(2, "0")}:00` }) : t("stats.by_hour")} /></div>
+          <div class="ch"><SectionTitle icon="clock" title={peakH != null ? tf("stats.by_hour_peak", { h: `${String(peakH).padStart(2, "0")}:00` }) : t("stats.by_hour")}><ChartButton card={hoursCard} /></SectionTitle></div>
           <HourClock values={data.hours} peak={peakH} label={t("stats.by_hour")} />
         </div>
         <div class="card cbox wd">
-          <div class="ch"><SectionTitle icon="calendar" title={t("stats.by_weekday")} /></div>
+          <div class="ch"><SectionTitle icon="calendar" title={t("stats.by_weekday")}><ChartButton card={weekCard} /></SectionTitle></div>
           <WeekDots values={data.weekdays} labels={WD.map((k) => t(k))} peak={peakD} />
         </div>
       </div>
 
       {#if months.length > 1}
         <div class="card cbox">
-          <div class="ch"><SectionTitle icon="chart-column" title={t("stats.history")} /></div>
+          <div class="ch"><SectionTitle icon="chart-column" title={t("stats.history")}><ChartButton card={monthsCard} /></SectionTitle></div>
           <MonthLine {months} />
         </div>
       {/if}

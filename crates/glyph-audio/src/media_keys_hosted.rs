@@ -49,6 +49,7 @@ struct Shown {
     playing: bool,
     buffering: bool,
     position: Duration,
+    latest_position: Duration,
     sent_at: Option<Instant>,
     cover: Option<PathBuf>,
     liked: bool,
@@ -80,6 +81,7 @@ impl MediaKeys {
     pub fn set_playback_state(&self, track: Option<&Track>, playing: bool, buffering: bool, position: Duration) {
         let mut shown = self.shown.lock().unwrap();
         let now = Instant::now();
+        shown.latest_position = position;
         let same_core = shown.track.as_ref() == track
             && shown.playing == playing
             && shown.buffering == buffering;
@@ -121,6 +123,7 @@ impl MediaKeys {
         shown.cover = cover.map(Path::to_path_buf);
         shown.liked = liked;
         if shown.track.is_some() {
+            shown.position = shown.latest_position;
             shown.sent_at = Some(Instant::now());
             send(&shown);
         }
@@ -133,6 +136,7 @@ impl MediaKeys {
             return;
         }
         shown.remote_volume = volume;
+        shown.position = shown.latest_position;
         shown.sent_at = Some(Instant::now());
         send(&shown);
     }

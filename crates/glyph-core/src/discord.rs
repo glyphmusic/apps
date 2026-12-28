@@ -1,5 +1,5 @@
 //! Shared Discord Rich Presence formatting, local-only token storage, and
-//! Discord Gateway WebSocket client (used on mobile when Direct mode is chosen).
+//! Discord Gateway WebSocket client for token-based direct mode.
 //!
 //! Desktop uses local IPC pipes (`glyph-tauri/src/discord.rs`) with the same
 //! activity formatting helpers. Mobile defaults to Desktop Relay (the running
@@ -279,7 +279,7 @@ pub fn clear_token() -> anyhow::Result<()> {
 }
 
 // ---------------------------------------------------------------------------
-// Discord Gateway WebSocket client (for Direct mode on mobile)
+// Discord Gateway WebSocket client (for token-based direct mode)
 // ---------------------------------------------------------------------------
 
 /// Live status of the direct Discord Gateway connection.

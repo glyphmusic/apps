@@ -334,7 +334,7 @@
               {/if}
             {/if}
           {/if}
-          {#if directDiscord}
+          {#if directDiscord && !phone}
             {#if discordStatus.has_token || discordStatus.can_login}
               <Row label={t("sp.discord.account")} info={discordDirectStatusText}>
                 {#if discordStatus.has_token}
