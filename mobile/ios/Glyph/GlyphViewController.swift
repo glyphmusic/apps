@@ -34,6 +34,7 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
         let uiRoot = Bundle.main.resourceURL!.appendingPathComponent("ui", isDirectory: true)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(GlyphSchemeHandler(uiRoot: uiRoot, filesRoot: dataRoot), forURLScheme: "glyph")
+        Self.allowSystemGlass(config.preferences)
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "glyph")
@@ -56,6 +57,16 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
         view.addSubview(webView)
 
         loadPage()
+    }
+
+    // The page draws its bars and menus with the glass of iOS 26
+    // (glyph-ui/src/lib/glass/system.css). WebKit offers it only with this
+    // private preference. Without it the page keeps its own glass.
+    private static func allowSystemGlass(_ preferences: WKPreferences) {
+        let setter = NSSelectorFromString("_setUseSystemAppearance:")
+        guard #available(iOS 26, *), preferences.responds(to: setter) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(preferences.method(for: setter), to: Setter.self)(preferences, setter, true)
     }
 
     private func loadPage() {

@@ -3,6 +3,7 @@ import "./app.css";
 import "./lib/glass/glass.css";
 import "./lib/glass/widgets.css";
 import "./lib/glass/controls.css";
+import "./lib/glass/system.css";
 import { installGlassPress } from "./lib/glass/press";
 import App from "./App.svelte";
 import { installAndroidBack } from "./lib/compact/cstate.svelte";
