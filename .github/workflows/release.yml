@@ -1,5 +1,5 @@
 # On tag v*: detect which apps changed since the previous release tag
-# (desktop, android, wearos), build only those targets, and attach archives,
+# (desktop, android, wearos, ios), build only those targets, and attach archives,
 # installable apps + SHA256SUMS.txt to the GitHub release. The in-app updater
 # (glyph-core/src/updater.rs) relies on the asset names
 # `glyph-{version}-{target}.zip|.tar.gz` and exact manifest filenames.
@@ -15,7 +15,7 @@ on:
         type: string
         required: true
       targets:
-        description: "Targets to build: auto, all, or comma-separated (desktop,android,wearos)"
+        description: "Targets to build: auto, all, or comma-separated (desktop,android,wearos,ios)"
         type: string
         required: false
         default: "auto"
@@ -38,6 +38,7 @@ jobs:
       desktop: ${{ steps.plan.outputs.desktop }}
       android: ${{ steps.plan.outputs.android }}
       wearos: ${{ steps.plan.outputs.wearos }}
+      ios: ${{ steps.plan.outputs.ios }}
       targets: ${{ steps.plan.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
@@ -109,6 +110,13 @@ jobs:
       tag: ${{ needs.detect.outputs.tag }}
     secrets: inherit
 
+  ios:
+    needs: detect
+    if: needs.detect.outputs.ios == 'true'
+    uses: ./.github/workflows/ios.yml
+    with:
+      tag: ${{ needs.detect.outputs.tag }}
+
   play:
     needs: [detect, android, wearos]
     if: >-
@@ -146,6 +154,9 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # Does not need the ios job: GitHub sometimes has no free macOS runner for
+  # over an hour, and the other platforms must not wait for that. The first
+  # step gives the IPA some more time and otherwise publishes without it.
   publish:
     needs: [detect, build, stream-deck, android, wearos, play]
     if: >-
@@ -159,7 +170,32 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
+      - name: Wait for the IPA
+        id: ios
+        if: needs.detect.outputs.ios == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGETS: ${{ needs.detect.outputs.targets }}
+        run: |
+          result=""
+          for _ in $(seq 60); do
+            # null while the job is queued or running; an API error also waits.
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name | startswith("ios /"))][0].conclusion // ""') || result=""
+            if [[ -n "$result" ]]; then break; fi
+            sleep 30
+          done
+          if [[ "$result" != success ]]; then
+            echo "::warning::The iOS job is ${result:-not finished}: this release goes out without the IPA."
+            TARGETS=$(tr ',' '\n' <<< "$TARGETS" | { grep -vx ios || true; } | paste -sd, -)
+            if [[ -z "$TARGETS" ]]; then
+              echo "::error::iOS is the only app in this release."
+              exit 1
+            fi
+          fi
+          echo "targets=$TARGETS" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.detect.outputs.tag }}
@@ -170,6 +206,9 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: release-assets
+      - name: Leave out an IPA that came too late
+        if: needs.detect.outputs.ios == 'true' && !contains(steps.ios.outputs.targets, 'ios')
+        run: rm -f release-assets/*-ios.ipa release-assets/*-ios.ipa.sha256
       - name: Verify all platforms and sign the combined checksums
         env:
           GH_TOKEN: ${{ github.token }}
@@ -180,4 +219,4 @@ jobs:
           "${{ needs.detect.outputs.tag }}"
           "${{ github.repository }}"
           release-assets
-          --targets "${{ needs.detect.outputs.targets }}"
+          --targets "${{ steps.ios.outputs.targets || needs.detect.outputs.targets }}"

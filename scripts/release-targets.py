@@ -1,4 +1,4 @@
-"""Detect which app targets (desktop, android, wearos) need to be built for a release tag."""
+"""Detect which app targets (desktop, android, wearos, ios) need to be built for a release tag."""
 import argparse
 import os
 import re
@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ALL_TARGETS = ('desktop', 'android', 'wearos')
+ALL_TARGETS = ('desktop', 'android', 'wearos', 'ios')
 TAG_RE = re.compile(r'^v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$')
 VERSION_LINE_RE = re.compile(r'^version\s*=\s*"[^"]*"\s*$')
 
@@ -37,6 +37,15 @@ WEAROS_PREFIXES = (
 )
 WEAROS_FILES = {
     '.github/workflows/wearos.yml',
+}
+
+IOS_PREFIXES = (
+    'mobile/ios/',
+    'crates/glyph-ios/',
+)
+IOS_FILES = {
+    '.github/workflows/ios.yml',
+    'scripts/build-ios.sh',
 }
 
 SHARED_DESKTOP_ANDROID_PREFIXES = (
@@ -89,14 +98,16 @@ def classify_paths(paths, cargo_toml_non_version=False, cargo_lock_non_version=F
             targets.add('wearos')
         if path in ANDROID_FILES or path.startswith(ANDROID_PREFIXES):
             targets.add('android')
+        if path in IOS_FILES or path.startswith(IOS_PREFIXES):
+            targets.add('ios')
         if path in DESKTOP_FILES or path.startswith(DESKTOP_PREFIXES):
             targets.add('desktop')
         if path.startswith(SHARED_DESKTOP_ANDROID_PREFIXES):
-            targets.update(('desktop', 'android'))
+            targets.update(('desktop', 'android', 'ios'))
         if path == 'Cargo.toml' and cargo_toml_non_version:
-            targets.update(('desktop', 'android'))
+            targets.update(('desktop', 'android', 'ios'))
         if path == 'Cargo.lock' and cargo_lock_non_version:
-            targets.update(('desktop', 'android'))
+            targets.update(('desktop', 'android', 'ios'))
     return targets
 
 

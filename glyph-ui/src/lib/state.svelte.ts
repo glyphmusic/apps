@@ -394,7 +394,7 @@ class App {
     this.onboarding = snap.first_run && !inSideWindow();
     if (snap.first_run && !inSideWindow()) this.tuneVisuals();
 
-    if (!inSideWindow() && this.platform !== "android") api.on("embed", ({ url, visible }) => {
+    if (!inSideWindow() && this.platform !== "android" && this.platform !== "ios") api.on("embed", ({ url, visible }) => {
       if (url && /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{32}\/player\.html\?host=1$/.test(url)) this.embedUrl = url;
       this.embedVisible = visible;
     });

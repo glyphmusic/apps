@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-APP_TARGETS = {'desktop', 'android', 'wearos'}
+APP_TARGETS = {'desktop', 'android', 'wearos', 'ios'}
 
 
 def parse_app_targets(raw):
@@ -41,6 +41,8 @@ def platform_assets(version, platform):
         return {prefix + 'wearos.apk'}
     if platform == 'android':
         return {prefix + 'android' + suffix + '.apk' for suffix in ('', '-hyperos', '-originos')}
+    if platform == 'ios':
+        return {prefix + 'ios.ipa'}
     installer = DESKTOP[platform]
     if installer.startswith('windows'):
         return {prefix + platform + '.zip', prefix + installer + '-setup.exe'}
@@ -231,7 +233,7 @@ if __name__ == '__main__':
     parser.add_argument('repo')
     parser.add_argument('directory', type=Path)
     parser.add_argument('--targets', default=None,
-                        help='Comma-separated app targets to expect (desktop,android,wearos)')
+                        help='Comma-separated app targets to expect (desktop,android,wearos,ios)')
     parser.add_argument('--prepare', action='store_true')
     args = parser.parse_args()
     if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?', args.tag):

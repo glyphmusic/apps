@@ -1,3 +1,7 @@
+# Unreleased
+
+- iPhone and iPad: download the IPA and sideload Glyph, with the same library and search as the other apps. Songs keep playing with the screen locked, and the lock screen shows the song with previous, next and seek. The Web App on the Home Screen stays available.
+
 # Glyph 0.21.5 - 2026-12-28
 
 - Web player on iPhone, iPad and Android: signed in, YouTube songs keep playing when the screen is locked or another app is open, and the queue goes on by itself. They now come through the Glyph server there, with the YouTube player as the backup. Without an account, only songs from direct sources can play in the background.

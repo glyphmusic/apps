@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { glass, glassPaused, limits, presets, type Parameter } from "../glass/glass.svelte";
+  import { glass, glassPaused, limits, presets, systemGlass, type Parameter } from "../glass/glass.svelte";
   import { canRefract } from "../glass/lens";
   import { t } from "../i18n.svelte";
   import ThinBar from "../components/ThinBar.svelte";
@@ -9,7 +9,7 @@
 
   const paused = $derived(glassPaused());
   const profiles = Object.keys(presets) as (keyof typeof presets)[];
-  const controls = (Object.keys(limits) as Parameter[]).filter(k => k !== "refraction" || canRefract);
+  const controls = (Object.keys(limits) as Parameter[]).filter(k => systemGlass ? k === "tint" || k === "liquidity" : k !== "refraction" || canRefract);
   // Changing the material keeps the user's preferred motion and vice versa.
   const profile = $derived(profiles.find(name => controls.every(k => k === "liquidity" || glass[k] === presets[name][k])) ?? null);
   const title = $derived(t("glass.title"));

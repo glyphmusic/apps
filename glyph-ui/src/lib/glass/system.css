@@ -1,0 +1,29 @@
+/* The glass of iOS 26 and macOS 26. WebKit draws the system material for an
+   element once the app allowed it (system_glass.rs, GlyphViewController), so
+   the blur, the bent edge and the shadow here make room for the real ones.
+   Only the tint stays: it keeps text legible. Settings has one blurred
+   scene behind it, and the sliding thumb is solid: both keep their look. */
+html.system-glass:not(.glass-lite) body [data-liquid]:not([data-liquid="thumb"], [data-part="settings"]) {
+  --rg-depth-shadow: 0 0 transparent;
+  --system-tint: calc(.45 * var(--glass-tint));
+}
+html.system-glass:not(.glass-lite) body [data-liquid="panel"]:not([data-part="settings"]) {
+  --system-tint: calc(.2 + .6 * var(--glass-tint));
+}
+html.system-glass:not(.glass-lite) body [data-liquid]:is([data-part="mini-bar"], [data-part="player-bar"], [data-part="mini-player"]) {
+  --system-tint: calc(.1 + .6 * var(--glass-tint));
+}
+/* Pickers expand directly over other controls and their labels. */
+html.system-glass:not(.glass-lite) body .combo [data-liquid="panel"] { --system-tint: calc(.6 + .35 * var(--glass-tint)); }
+html.system-glass:not(.glass-lite) body .root:not(.dim) [data-liquid]:not([data-liquid="thumb"], [data-part="settings"])::before,
+html.system-glass:not(.glass-lite) body [data-liquid]:not(.root *, [data-liquid="thumb"], [data-part="settings"])::before {
+  background: rgba(var(--face), var(--system-tint));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  -apple-visual-effect: -apple-system-glass-material;
+}
+html.system-glass.system-glass-clear:not(.glass-lite) body .root:not(.dim) [data-liquid]:not([data-liquid="thumb"], [data-part="settings"])::before,
+html.system-glass.system-glass-clear:not(.glass-lite) body [data-liquid]:not(.root *, [data-liquid="thumb"], [data-part="settings"])::before {
+  -apple-visual-effect: -apple-system-glass-material-clear;
+}

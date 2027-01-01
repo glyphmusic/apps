@@ -2341,6 +2341,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyph-ios"
+version = "0.21.5"
+dependencies = [
+ "anyhow",
+ "flume",
+ "futures",
+ "glyph-app",
+ "glyph-audio",
+ "glyph-core",
+ "glyph-errors",
+ "glyph-protocol",
+ "rodio",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "glyph-protocol"
 version = "0.21.5"
 dependencies = [
@@ -2363,6 +2383,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-web-kit",
  "raw-window-handle",
  "serde",
  "serde_json",

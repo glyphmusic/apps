@@ -7,7 +7,8 @@
 //! * Channel "stable" while running a newer "latest" build: the newest
 //!   stable version is offered as `downgrade` (manual install only).
 //! * Asset naming: `glyph-{version}-{target}.zip` (Windows) / `.tar.gz`
-//!   (macOS, Linux), `glyph-{version}-android.apk` (Android) plus
+//!   (macOS, Linux), `glyph-{version}-android.apk` (Android),
+//!   `glyph-{version}-ios.ipa` (iOS) plus
 //!   a signed platform checksum list or the combined `SHA256SUMS.txt`. The
 //!   signature must come from the Glyph release key and name this repository
 //!   and tag (`glyph_protocol::release`); only then is the checksum trusted.
@@ -199,6 +200,9 @@ fn asset_names_for(version: &str, target: &str, appimage: bool, android_variant:
             _ => vec![format!("glyph-{v}-android.apk")],
         };
     }
+    if target.contains("apple-ios") {
+        return vec![format!("glyph-{v}-ios.ipa")];
+    }
     if appimage {
         return linux_arch(target).map(|a| vec![format!("glyph-{v}-linux-{a}.AppImage")]).unwrap_or_default();
     }
@@ -251,7 +255,13 @@ fn to_info(rel: &GhRelease, repo: &str, target: &str, can_self_install: bool) ->
     let asset = rel.assets.iter().find(|a| names.contains(&a.name));
     // Both Android ABIs and all APK variants share one signed list.
     // Never mix a platform manifest with the combined signature or vice versa.
-    let platform = if target.ends_with("-android") { "android" } else { target };
+    let platform = if target.ends_with("-android") {
+        "android"
+    } else if target.contains("apple-ios") {
+        "ios"
+    } else {
+        target
+    };
     let list = format!("SHA256SUMS-{platform}.txt");
     let pair = |name: &str, sig: &str| {
         let sums = rel.assets.iter().find(|a| a.name == name)?;
@@ -326,12 +336,15 @@ fn evaluate_pinned(releases: Vec<GhRelease>, repo: &str, channel: &str, pins: &P
             .max_by(|a, b| parse_version(&a.tag_name).cmp(&parse_version(&b.tag_name)))
     });
     match best {
-        Some(rel) if is_newer(current, &rel.tag_name) => UpdateStatus::Available(to_info(&rel, repo, target, !managed)),
+        Some(rel) if is_newer(current, &rel.tag_name) => {
+            let self_install = !managed && !target.contains("apple-ios");
+            UpdateStatus::Available(to_info(&rel, repo, target, self_install))
+        }
         // Back on "stable" after a newer "latest" build: offer the newest
         // stable version. Android refuses to install an older APK over a
         // newer one, so there it is a manual download.
         Some(rel) if !prerelease_channel && is_newer(&rel.tag_name, current) => {
-            let self_install = !managed && !target.ends_with("-android");
+            let self_install = !managed && !target.ends_with("-android") && !target.contains("apple-ios");
             UpdateStatus::Available(UpdateInfo { downgrade: true, ..to_info(&rel, repo, target, self_install) })
         }
         _ => UpdateStatus::UpToDate { current: current.to_string() },
@@ -807,6 +820,10 @@ mod tests {
         assert_eq!(
             asset_names_for("0.6.0", "aarch64-linux-android", false, None),
             vec!["glyph-0.6.0-android.apk"]
+        );
+        assert_eq!(
+            asset_names_for("0.6.0", "aarch64-apple-ios", false, None),
+            vec!["glyph-0.6.0-ios.ipa"]
         );
 
         // Partial release (e.g. Wear OS only) is ignored on desktop and Android.

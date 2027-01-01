@@ -1,9 +1,11 @@
 # Tauri app
 
-Glyph's desktop and Android apps run the Svelte UI (`glyph-ui/`) on top of
+Glyph's desktop, Android and iOS apps run the Svelte UI (`glyph-ui/`) on top of
 Rust (`glyph-core`, `glyph-audio`). `crates/glyph-tauri` ships the desktop
 binary (`glyph`); `crates/glyph-android` + `mobile/android/` wraps the same UI
-in an Android WebView shell with native background playback (`PlaybackService`).
+in an Android WebView shell with native background playback (`PlaybackService`);
+`crates/glyph-ios` + `mobile/ios/` does the same with WKWebView, background
+audio and the lock screen controls.
 
 ## How the parts talk
 
@@ -91,4 +93,4 @@ To check that nothing is missing, compare `call("...")` in `glyph-ui/src`
   Mac: CI's `check-macos` job does that.
 - Releases (`release.yml`, `packaging/`) and CI (`ci.yml`) build `glyph-tauri`
   (binary `glyph`), and `android.yml` packages the Android WebView shell
-  with `glyph-ui/dist`.
+  with `glyph-ui/dist`. `scripts/build-ios.sh` packages the iOS app the same way.

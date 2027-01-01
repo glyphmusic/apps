@@ -15,10 +15,11 @@ use std::time::{Duration, Instant};
 const TICK_FAST: Duration = Duration::from_millis(16);
 /// Steady playback tick when no fade, A-B loop, or spectrum reader is active.
 const TICK_PLAY: Duration = Duration::from_millis(200);
-/// Paused / idle-with-device tick (for Android's idle AAudio release timer).
+/// Paused / idle-with-device tick (for the phones' idle output release timer).
 const TICK_PAUSED: Duration = Duration::from_millis(500);
-/// Release the Android AAudio stream after this long paused/idle so AudioFlinger
-/// and the AudioMix kernel wakelock are freed.
+/// Release the phone's output stream after this long paused/idle: on Android
+/// AudioFlinger and the AudioMix kernel wakelock are freed, on iOS the app may
+/// be suspended (an open output keeps it running in the background).
 const IDLE_DEVICE_RELEASE: Duration = Duration::from_secs(15);
 /// Pause / resume fade of native playback (no hard cut).
 const PAUSE_FADE: Duration = Duration::from_millis(220);
@@ -272,9 +273,9 @@ pub(crate) struct Engine {
     spectrum_nonzero: bool,
     /// Last adaptive stream-quality check.
     quality_checked: Instant,
-    /// Android: when the output became idle/paused (released after IDLE_DEVICE_RELEASE).
+    /// Phones: when the output became idle/paused (released after IDLE_DEVICE_RELEASE).
     paused_since: Option<Instant>,
-    /// Position saved when Android released an idle paused output; resumed on Play.
+    /// Position saved when a phone released an idle paused output; resumed on Play.
     paused_resume_pos: Option<Duration>,
 }
 
@@ -295,7 +296,7 @@ impl Engine {
             // dynamic xrun buffer tuning and lets AAudio use its full capacity
             // and native burst size, whereas Fixed(2048) caps capacity at 4096
             // frames and disables dynamic tuning.
-            use_default_buffer: cfg!(target_os = "android"),
+            use_default_buffer: cfg!(any(target_os = "android", target_os = "ios")),
             device_lost: Arc::new(AtomicBool::new(false)),
             player: None,
             cur: None,
@@ -471,7 +472,7 @@ impl Engine {
             Cmd::OutputDevice(name) => {
                 if self.out_device != name {
                     self.out_device = name;
-                    self.use_default_buffer = cfg!(target_os = "android");
+                    self.use_default_buffer = cfg!(any(target_os = "android", target_os = "ios"));
                     self.reopen_device();
                 }
             }
@@ -756,6 +757,8 @@ impl Engine {
         if self.device.is_some() {
             return true;
         }
+        #[cfg(target_os = "ios")]
+        crate::media_keys::before_output();
         // A stream that dies (device unplugged, Bluetooth gone, Android
         // rerouting the output) stops calling for samples without any other
         // sign: playback would hang silently. The tick reopens it instead.
@@ -1442,10 +1445,10 @@ impl Engine {
         true
     }
 
-    /// Releases the Android AAudio output stream after `IDLE_DEVICE_RELEASE`
-    /// while paused/ended so AudioFlinger and the AudioMix wakelock are freed.
+    /// Releases the output stream of a phone after `IDLE_DEVICE_RELEASE` while
+    /// paused/ended, so the system can rest (see the constant).
     fn check_idle_device(&mut self) {
-        if !cfg!(target_os = "android") {
+        if !cfg!(any(target_os = "android", target_os = "ios")) {
             return;
         }
         let idle = self.device.is_some()

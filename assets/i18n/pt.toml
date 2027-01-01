@@ -280,6 +280,7 @@
 "update.android_confirm" = "Atualização transferida – confirma-a no instalador do Android"
 "update.package_manager" = "Instalado por um gerenciador de pacotes – atualize por lá · {url}"
 "update.release_package" = "Instalado como pacote do Glyph – baixe o novo pacote aqui · {url}"
+"update.ios" = "Baixe o novo IPA aqui e instale-o com a sua ferramenta de sideload · {url}"
 "update.auto" = "Instalar atualizações automaticamente"
 "update.prompt_show" = "Mostrar janela de atualização"
 "update.prompt_show.desc" = "Abre uma pequena janela quando sai uma nova versão. O selo de atualização fica sempre."

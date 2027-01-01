@@ -280,6 +280,7 @@
 "update.android_confirm" = "Aktualizacja pobrana – potwierdź ją w instalatorze Androida"
 "update.package_manager" = "Zainstalowano menedżerem pakietów – aktualizuj tam · {url}"
 "update.release_package" = "Zainstalowano jako pakiet Glyph – pobierz nowy pakiet tutaj · {url}"
+"update.ios" = "Pobierz tutaj nowy plik IPA i zainstaluj go swoim narzędziem do sideloadu · {url}"
 "update.auto" = "Instaluj aktualizacje automatycznie"
 "update.prompt_show" = "Pokazuj okno aktualizacji"
 "update.prompt_show.desc" = "Otwiera małe okno, gdy wyjdzie nowa wersja. Plakietka aktualizacji zostaje zawsze."

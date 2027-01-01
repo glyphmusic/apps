@@ -8,6 +8,8 @@ mod desktop;
 mod host;
 #[cfg(target_os = "macos")]
 mod native_glass;
+#[cfg(target_os = "macos")]
+mod system_glass;
 mod reset;
 mod tauri_commands;
 
@@ -130,6 +132,11 @@ fn main() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
                 .traffic_light_position(tauri::LogicalPosition::new(14.0, 24.0));
+            #[cfg(target_os = "macos")]
+            let wb = match system_glass::configuration() {
+                Some(config) => wb.with_webview_configuration(config),
+                None => wb,
+            };
             let w = wb.build()?;
             desktop::harden_webview(&w);
             glyph_app::setup(&core);

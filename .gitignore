@@ -11,3 +11,8 @@ scripts/guide-clips/raw/
 scripts/guide-clips/rawm/
 .claude/
 glyph-ui/.playwright-cli/
+mobile/ios/Glyph.xcodeproj/
+mobile/ios/build/
+mobile/ios/lib/
+mobile/ios/Glyph/ui/
+mobile/ios/Glyph/Assets.xcassets/AppIcon.appiconset/AppIcon.png
