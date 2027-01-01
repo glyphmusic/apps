@@ -113,7 +113,7 @@
   const installable = $derived(!!avail && avail.can_self_install && (!u.installed || android) && !u.installing);
   const prerelease = $derived(app.config.updates.channel === "prerelease");
   const manual = $derived(avail && !avail.can_self_install
-    ? tf(avail.downgrade && android ? "update.back_to_stable_android" : avail.release_package ? "update.release_package" : "update.package_manager", { url: avail.html_url })
+    ? tf(app.platform === "ios" ? "update.ios" : avail.downgrade && android ? "update.back_to_stable_android" : avail.release_package ? "update.release_package" : "update.package_manager", { url: avail.html_url })
     : null);
 
   /** Switching the channel checks right away: back on Stable after a

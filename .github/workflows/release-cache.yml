@@ -11,6 +11,7 @@ on:
       - .github/workflows/release-desktop.yml
       - .github/workflows/release-cache.yml
       - .github/workflows/android.yml
+      - .github/workflows/ios.yml
   schedule:
     - cron: "17 2 * * 2,5"
   workflow_dispatch:
@@ -28,5 +29,10 @@ jobs:
 
   android:
     uses: ./.github/workflows/android.yml
+    with:
+      warm_cache: true
+
+  ios:
+    uses: ./.github/workflows/ios.yml
     with:
       warm_cache: true

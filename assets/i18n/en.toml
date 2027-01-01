@@ -312,6 +312,7 @@
 "update.android_confirm" = "Update downloaded – confirm it in the Android installer"
 "update.package_manager" = "Installed via a package manager – please update there · {url}"
 "update.release_package" = "Installed as a Glyph package – download the new package here · {url}"
+"update.ios" = "Download the new IPA here and install it with your sideload tool · {url}"
 "update.auto" = "Install updates automatically"
 "update.prompt_show" = "Show update window"
 "update.prompt_show.desc" = "Opens a small window when a new version is out. The update badge stays either way."

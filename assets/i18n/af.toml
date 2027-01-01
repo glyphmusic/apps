@@ -292,6 +292,7 @@
 "update.android_confirm" = "Opdatering afgelaai – bevestig dit in die Android-installeerder"
 "update.package_manager" = "Deur 'n pakketbestuurder geïnstalleer – dateer asseblief daar op · {url}"
 "update.release_package" = "Deur 'n Glyph-pakket geïnstalleer – laai die nuwe pakket hier af · {url}"
+"update.ios" = "Laai die nuwe IPA hier af en installeer dit met jou sideload-hulpmiddel · {url}"
 "update.auto" = "Installeer opdaterings outomaties"
 "update.prompt_show" = "Wys opdateringsvenster"
 "update.prompt_show.desc" = "Wys 'n klein venster wanneer 'n nuwe weergawe uit is. Die opdateringskenteken bly altyd."

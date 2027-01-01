@@ -280,6 +280,7 @@
 "update.android_confirm" = "Actualización descargada: confírmala en el instalador de Android"
 "update.package_manager" = "Instalado con un gestor de paquetes – actualiza allí · {url}"
 "update.release_package" = "Instalado como paquete de Glyph – descarga el nuevo paquete aquí · {url}"
+"update.ios" = "Descarga el nuevo IPA aquí e instálalo con tu herramienta de sideload · {url}"
 "update.auto" = "Instalar actualizaciones automáticamente"
 "update.prompt_show" = "Mostrar ventana de actualización"
 "update.prompt_show.desc" = "Abre una pequeña ventana cuando sale una nueva versión. La insignia de actualización se mantiene siempre."

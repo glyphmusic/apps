@@ -9,6 +9,7 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
     private var embedView: WKWebView?
     private var embedURL: String?
     private var pickingFolder = false
+    private var needsReload = false
     private let dataRoot: URL
     private let cacheRoot: URL
 
@@ -29,7 +30,6 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0.012, green: 0.012, blue: 0.012, alpha: 1)
         GlyphNative.host = self
-        GlyphNowPlaying.shared.activate()
 
         let uiRoot = Bundle.main.resourceURL!.appendingPathComponent("ui", isDirectory: true)
         let config = WKWebViewConfiguration()
@@ -55,8 +55,58 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
         attachEmbed()
         view.addSubview(webView)
 
+        loadPage()
+    }
+
+    private func loadPage() {
+        needsReload = false
         webView.load(URLRequest(url: URL(string: "glyph://localhost/index.html")!))
-        applyInsets()
+    }
+
+    /// The app is visible again: a page iOS ended meanwhile loads now.
+    func reloadIfNeeded() {
+        if needsReload { loadPage() }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === self.webView { applyInsets() }
+    }
+
+    // iOS ends web processes when memory runs low; the view stays empty then.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if webView === embedView {
+            // The next song opens the player again.
+            embedURL = nil
+        } else if UIApplication.shared.applicationState == .background {
+            needsReload = true
+        } else {
+            loadPage()
+        }
+    }
+
+    // Only Glyph's own page loads here; links open in the browser.
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        if let frame = navigationAction.targetFrame, !frame.isMainFrame {
+            decisionHandler(.allow)
+            return
+        }
+        let url = navigationAction.request.url
+        if webView === embedView {
+            decisionHandler(url?.host == "127.0.0.1" ? .allow : .cancel)
+            return
+        }
+        if url?.scheme == "glyph", url?.host == "localhost" {
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(.cancel)
+        if let url, ["http", "https", "mailto"].contains(url.scheme ?? "") {
+            UIApplication.shared.open(url)
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -70,7 +120,9 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "glyph", let body = message.body as? [String: Any] else { return }
+        // Plugin frames can reach this handler too: only the app's page may use it.
+        guard message.name == "glyph", message.frameInfo.isMainFrame,
+              message.webView?.url?.scheme == "glyph", let body = message.body as? [String: Any] else { return }
         let kind = body["kind"] as? String ?? ""
         if kind == "invoke" {
             let id = (body["id"] as? NSNumber)?.int64Value ?? 0
@@ -106,6 +158,7 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
         embed.isOpaque = true
         embed.backgroundColor = .black
         embed.isUserInteractionEnabled = false
+        embed.navigationDelegate = self
         view.addSubview(embed)
         embedView = embed
     }
@@ -130,10 +183,20 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
     }
 
     func share(text: String, title: String) {
-        var items: [Any] = [text]
-        if !title.isEmpty { items.insert(title, at: 0) }
         let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-        present(sheet, animated: true)
+        presentOnTop(sheet)
+    }
+
+    private func presentOnTop(_ controller: UIViewController) {
+        var top: UIViewController = self
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        // The iPad shows share sheets as a popover and needs a place for it.
+        if let popover = controller.popoverPresentationController {
+            popover.sourceView = top.view
+            popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        top.present(controller, animated: true)
     }
 
     func shareImage(_ data: Data, name: String, save: Bool) {
@@ -147,7 +210,7 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name.isEmpty ? "glyph.png" : name)
         try? data.write(to: url)
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        present(sheet, animated: true)
+        presentOnTop(sheet)
     }
 
     func pick(folder: Bool) {
@@ -194,7 +257,6 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
     func notify(json: String) {
         guard let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        requestNotifyPermission()
         let content = UNMutableNotificationContent()
         content.title = obj["title"] as? String ?? "Glyph"
         content.body = obj["body"] as? String ?? ""
@@ -204,7 +266,11 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
         }
         let id = String(obj["id"] as? Int ?? 1)
         let req = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(req)
+        // iOS drops a notification sent before the user allowed them.
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            if granted { center.add(req) }
+        }
     }
 
     func handleOpen(_ url: URL) {
@@ -228,10 +294,6 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
         }
     }
 
-    private func requestNotifyPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
-    }
-
     private func jsString(_ value: String) -> String {
         let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])
         return String(data: data ?? Data("\"\"".utf8), encoding: .utf8) ?? "\"\""
@@ -244,7 +306,7 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
     private static let shimScript = """
     (function(){
       if(window.__TAURI_INTERNALS__) return;
-      var nextCb=1,nextReq=1,cbs=new Map(),pending=new Map(),listeners=new Map();
+      var nextCb=1,nextReq=Date.now()*1000,cbs=new Map(),pending=new Map(),listeners=new Map();
       window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:function(){}};
       function runCb(id,arg){var fn=cbs.get(id);if(fn){try{fn(arg);}catch(e){console.error(e);}}}
       function winNoop(cmd){
@@ -267,6 +329,13 @@ final class GlyphViewController: UIViewController, WKScriptMessageHandler, WKNav
         invoke:function(id,cmd,args){window.webkit.messageHandlers.glyph.postMessage({kind:'invoke',id:id,cmd:cmd,args:args});},
         haptic:function(kind){window.webkit.messageHandlers.glyph.postMessage({kind:'haptic',value:kind});}
       };
+      // The keyboard height, as the web player measures it (pwa.svelte.ts).
+      var vv=window.visualViewport;
+      function syncIme(){
+        var k=Math.max(0,Math.round(window.innerHeight-vv.height-vv.offsetTop));
+        document.documentElement.style.setProperty('--ime-bottom',(k>90?k:0)+'px');
+      }
+      if(vv){vv.addEventListener('resize',syncIme);vv.addEventListener('scroll',syncIme);}
       window.__GLYPH_IOS__=bridge;
       window.__GLYPH_ANDROID__=bridge;
       window.__TAURI_INTERNALS__={

@@ -233,7 +233,7 @@ if __name__ == '__main__':
     parser.add_argument('repo')
     parser.add_argument('directory', type=Path)
     parser.add_argument('--targets', default=None,
-                        help='Comma-separated app targets to expect (desktop,android,wearos)')
+                        help='Comma-separated app targets to expect (desktop,android,wearos,ios)')
     parser.add_argument('--prepare', action='store_true')
     args = parser.parse_args()
     if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?', args.tag):

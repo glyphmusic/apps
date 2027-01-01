@@ -280,6 +280,7 @@
 "update.android_confirm" = "Mise à jour téléchargée – confirme-la dans l’installateur Android"
 "update.package_manager" = "Installé via un gestionnaire de paquets – mettez à jour depuis celui-ci · {url}"
 "update.release_package" = "Installé comme paquet Glyph – téléchargez le nouveau paquet ici · {url}"
+"update.ios" = "Téléchargez le nouvel IPA ici et installez-le avec votre outil de sideload · {url}"
 "update.auto" = "Installer les mises à jour automatiquement"
 "update.prompt_show" = "Afficher la fenêtre de mise à jour"
 "update.prompt_show.desc" = "Ouvre une petite fenêtre quand une nouvelle version sort. Le badge de mise à jour reste toujours."

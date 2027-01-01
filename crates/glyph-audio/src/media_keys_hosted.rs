@@ -30,6 +30,21 @@ pub type NowPlayingSink = Box<dyn Fn(&NowPlaying<'_>) + Send>;
 
 static SINK: Mutex<Option<NowPlayingSink>> = Mutex::new(None);
 static EVENTS: Mutex<Option<flume::Sender<MediaKeyEvent>>> = Mutex::new(None);
+static BEFORE_OUTPUT: Mutex<Option<fn()>> = Mutex::new(None);
+
+/// Called once by the iOS shell: `hook` runs on the audio thread right before
+/// an output opens, so the audio session is active only when Glyph plays.
+pub fn set_before_output(hook: fn()) {
+    *BEFORE_OUTPUT.lock().unwrap() = Some(hook);
+}
+
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub(crate) fn before_output() {
+    let hook = *BEFORE_OUTPUT.lock().unwrap();
+    if let Some(hook) = hook {
+        hook();
+    }
+}
 
 /// Called once by the app shell.
 pub fn set_now_playing_sink(sink: NowPlayingSink) {

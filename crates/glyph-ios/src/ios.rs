@@ -1,12 +1,13 @@
 use glyph_app::controller::Core;
 use glyph_app::host::Host;
-use glyph_audio::{MediaKeyEvent, MediaKeys, Status};
+use glyph_audio::{BackendKind, MediaKeyEvent, MediaKeys, Status};
 use glyph_core::dedupe::track_key;
 use glyph_protocol::Track;
 use serde_json::Value;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -29,6 +30,7 @@ pub type NowPlayingFn = extern "C" fn(
     bool,
 );
 pub type ResetFn = extern "C" fn() -> bool;
+pub type ActivateAudioFn = extern "C" fn();
 
 #[derive(Clone, Copy, Default)]
 struct Callbacks {
@@ -42,6 +44,7 @@ struct Callbacks {
     notify: Option<NotifyFn>,
     now_playing: Option<NowPlayingFn>,
     reset: Option<ResetFn>,
+    activate_audio: Option<ActivateAudioFn>,
 }
 
 struct IosAppState {
@@ -60,10 +63,13 @@ static CALLBACKS: Mutex<Callbacks> = Mutex::new(Callbacks {
     notify: None,
     now_playing: None,
     reset: None,
+    activate_audio: None,
 });
 static STATE: OnceLock<Arc<IosAppState>> = OnceLock::new();
 static PICK: Mutex<Option<flume::Sender<Option<String>>>> = Mutex::new(None);
 static PENDING_URL: Mutex<Option<String>> = Mutex::new(None);
+/// Glyph paused for a call or another app and plays on when iOS says so.
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 const NO_FOLDER_ACCESS: &str = "no_folder_access";
 
 fn cstr(ptr: *const c_char) -> String {
@@ -384,6 +390,11 @@ fn configure_dirs(data_dir: &str, cache_dir: &str) {
 }
 
 fn install_platform_hooks() {
+    glyph_audio::media_keys::set_before_output(|| {
+        if let Some(f) = callbacks().activate_audio {
+            f();
+        }
+    });
     glyph_audio::media_keys::set_now_playing_sink(Box::new(|now: &glyph_audio::media_keys::NowPlaying<'_>| {
         let Some(f) = callbacks().now_playing else { return };
         let (title, artist, dur) = match now.track {
@@ -443,6 +454,7 @@ pub extern "C" fn glyph_ios_set_callbacks(
     notify: Option<NotifyFn>,
     now_playing: Option<NowPlayingFn>,
     reset: Option<ResetFn>,
+    activate_audio: Option<ActivateAudioFn>,
 ) {
     *CALLBACKS.lock().unwrap_or_else(|e| e.into_inner()) = Callbacks {
         emit,
@@ -455,6 +467,7 @@ pub extern "C" fn glyph_ios_set_callbacks(
         notify,
         now_playing,
         reset,
+        activate_audio,
     };
 }
 
@@ -564,6 +577,39 @@ pub extern "C" fn glyph_ios_media_event(kind: i32, value: i64) {
         _ => return,
     };
     glyph_audio::media_keys::push_event(ev);
+}
+
+/// The audio session changed: 0 = interrupted (a call, another app), 1 = over
+/// and Glyph may play on, 2 = over, 3 = the output is gone (headphones pulled).
+#[no_mangle]
+pub extern "C" fn glyph_ios_audio_event(kind: i32) {
+    let Some(st) = STATE.get() else { return };
+    let core = st.core.clone();
+    st.rt.spawn_blocking(move || {
+        // Music on another device goes on.
+        if glyph_app::account::controlling(&core) || glyph_app::jam::remote_on() {
+            return;
+        }
+        match kind {
+            0 => {
+                // The embedded player has its own audio session: its start
+                // interrupts ours, and the web view handles calls for it.
+                let embed = core.player_state().is_some_and(|s| s.backend == Some(BackendKind::Embed));
+                if !embed && matches!(core.playback_status_str(), "playing" | "loading") {
+                    INTERRUPTED.store(true, Ordering::SeqCst);
+                    core.media_pause();
+                }
+            }
+            1 => {
+                if INTERRUPTED.swap(false, Ordering::SeqCst) {
+                    core.media_play();
+                }
+            }
+            2 => INTERRUPTED.store(false, Ordering::SeqCst),
+            3 => core.media_pause(),
+            _ => {}
+        }
+    });
 }
 
 #[no_mangle]

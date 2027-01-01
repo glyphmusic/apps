@@ -8,9 +8,8 @@ final class GlyphNowPlaying {
     private var artwork: MPMediaItemArtwork?
 
     private init() {
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [])
-        try? session.setActive(true)
+        configureSession()
+        observeSession()
 
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { _ in
@@ -46,9 +45,47 @@ final class GlyphNowPlaying {
         center.changePlaybackPositionCommand.isEnabled = true
     }
 
+    // Only the category: an active session would stop the sound of other apps
+    // although nothing plays here yet.
+    private func configureSession() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+    }
+
+    /// Right before Glyph opens an audio output (called on the audio thread).
     func activate() {
-        try? AVAudioSession.sharedInstance().setActive(true)
-        UIApplication.shared.beginReceivingRemoteControlEvents()
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            NSLog("glyph: audio session: %@", error.localizedDescription)
+        }
+    }
+
+    private func observeSession() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { note in
+            guard let info = note.userInfo,
+                  let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            if type == .began {
+                // Reason 1: iOS only suspended the paused app. It arrives on
+                // the way back, maybe together with Play on the lock screen.
+                if info[AVAudioSessionInterruptionReasonKey] as? UInt == 1 { return }
+                glyph_ios_audio_event(0)
+                return
+            }
+            let options = AVAudioSession.InterruptionOptions(
+                rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            )
+            glyph_ios_audio_event(options.contains(.shouldResume) ? 1 : 2)
+        }
+        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { note in
+            guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+            glyph_ios_audio_event(3)
+        }
+        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.configureSession()
+        }
     }
 
     func update(

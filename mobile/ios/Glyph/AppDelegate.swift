@@ -1,15 +1,17 @@
 import UIKit
 import Network
+import UserNotifications
 
 @main
-final class AppDelegate: UIResponder, UIApplicationDelegate {
+final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     private let monitor = NWPathMonitor()
 
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        GlyphNowPlaying.shared.activate()
+        UNUserNotificationCenter.current().delegate = self
+        application.beginReceivingRemoteControlEvents()
         GlyphNative.start()
 
         monitor.pathUpdateHandler = { path in
@@ -29,10 +31,30 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidBecomeActive(_ application: UIApplication) {
         glyph_ios_set_hidden(false)
-        GlyphNowPlaying.shared.activate()
     }
 
     func applicationWillResignActive(_ application: UIApplication) {
         glyph_ios_set_hidden(true)
+    }
+
+    // Shown while Glyph is open too, without a sound over the music.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list])
+    }
+
+    // A tap opens what the notification is about.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if let url = response.notification.request.content.userInfo["url"] as? String {
+            url.withCString { glyph_ios_handle_url($0) }
+        }
+        completionHandler()
     }
 }

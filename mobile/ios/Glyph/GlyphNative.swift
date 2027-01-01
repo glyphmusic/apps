@@ -3,12 +3,14 @@ import UIKit
 import UserNotifications
 import UniformTypeIdentifiers
 import Photos
+import WebKit
 
 enum GlyphNative {
     static weak var host: GlyphViewController?
 
     static func start() {
-        GlyphNowPlaying.shared.activate()
+        // Sets the audio category and the lock screen buttons.
+        _ = GlyphNowPlaying.shared
         glyph_ios_set_callbacks(
             emitCallback,
             completeCallback,
@@ -19,7 +21,8 @@ enum GlyphNative {
             pickCallback,
             notifyCallback,
             nowPlayingCallback,
-            resetCallback
+            resetCallback,
+            activateAudioCallback
         )
 
         let fm = FileManager.default
@@ -126,17 +129,37 @@ private let nowPlayingCallback: GlyphNowPlayingFn = { title, artist, playing, bu
     }
 }
 
-private let resetCallback: GlyphResetFn = {
+private let activateAudioCallback: GlyphActivateAudioFn = {
+    GlyphNowPlaying.shared.activate()
+}
+
+private func removeAppFolders() throws {
     let fm = FileManager.default
-    let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-    let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first!
+    for base in [FileManager.SearchPathDirectory.applicationSupportDirectory, .cachesDirectory] {
+        let dir = fm.urls(for: base, in: .userDomainMask).first!.appendingPathComponent("glyph", isDirectory: true)
+        if fm.fileExists(atPath: dir.path) {
+            try fm.removeItem(at: dir)
+        }
+    }
+}
+
+// The core still holds the library and the settings and would write them
+// again, so the app ends once everything is gone (Android does the same).
+private let resetCallback: GlyphResetFn = {
     do {
-        try? fm.removeItem(at: support.appendingPathComponent("glyph", isDirectory: true))
-        try? fm.removeItem(at: caches.appendingPathComponent("glyph", isDirectory: true))
-        try fm.createDirectory(at: support.appendingPathComponent("glyph", isDirectory: true), withIntermediateDirectories: true)
-        try fm.createDirectory(at: caches.appendingPathComponent("glyph", isDirectory: true), withIntermediateDirectories: true)
-        return true
+        try removeAppFolders()
     } catch {
+        NSLog("glyph: reset: %@", error.localizedDescription)
         return false
     }
+    DispatchQueue.main.async {
+        WKWebsiteDataStore.default().removeData(
+            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+            modifiedSince: .distantPast
+        ) {
+            try? removeAppFolders()
+            exit(0)
+        }
+    }
+    return true
 }

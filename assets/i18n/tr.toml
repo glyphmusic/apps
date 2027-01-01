@@ -280,6 +280,7 @@
 "update.android_confirm" = "Güncelleme indirildi – Android yükleyicisinde onayla"
 "update.package_manager" = "Paket yöneticisiyle yüklendi – oradan güncelle · {url}"
 "update.release_package" = "Glyph paketi olarak yüklendi – yeni paketi buradan indir · {url}"
+"update.ios" = "Yeni IPA dosyasını buradan indir ve sideload aracınla yükle · {url}"
 "update.auto" = "Güncellemeleri otomatik yükle"
 "update.prompt_show" = "Güncelleme penceresini göster"
 "update.prompt_show.desc" = "Yeni sürüm çıktığında küçük bir pencere açar. Güncelleme rozeti her zaman kalır."

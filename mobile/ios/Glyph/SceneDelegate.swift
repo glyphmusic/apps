@@ -21,7 +21,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         glyph_ios_set_hidden(false)
-        GlyphNowPlaying.shared.activate()
+        (window?.rootViewController as? GlyphViewController)?.reloadIfNeeded()
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
