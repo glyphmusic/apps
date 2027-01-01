@@ -12,6 +12,9 @@ export const presets = {
   thick:   { blur: 11,  refraction: 34, tint: 72, rim: 75, saturation: 1.6 },
 };
 export const limits = { blur: 24, refraction: 40, tint: 100, rim: 100, saturation: 2, liquidity: 100 };
+// iOS 26 and macOS 26 draw the material themselves (system.css). Only the
+// tint and the motion are ours then.
+export const systemGlass = typeof CSS !== "undefined" && CSS.supports("-apple-visual-effect", "-apple-system-glass-material");
 export type Parameter = keyof typeof limits;
 const storageKey = "glyph.glass";
 
@@ -82,6 +85,8 @@ export function applyGlass(music: boolean) {
   const active = glassActive();
   syncNativeGlass(active);
   root.classList.toggle("liquid-glass", active);
+  root.classList.toggle("system-glass", active && systemGlass);
+  root.classList.toggle("system-glass-clear", glass.blur <= presets.clear.blur);
   root.classList.toggle("music-style", music);
   root.classList.toggle("glass-lite", active && app.compact && budget.lite);
   root.style.setProperty("--glass-blur", `${glass.blur}px`);
