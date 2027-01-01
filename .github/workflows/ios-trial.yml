@@ -1,0 +1,48 @@
+# Temporary: one full IPA build and a start in the simulator for this pull
+# request. Removed before the merge.
+name: iOS trial
+on:
+  pull_request:
+    paths: [".github/workflows/ios-trial.yml"]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: brew install xcodegen
+      - name: Build the IPA
+        run: ./scripts/build-ios.sh --device
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trial-ipa
+          path: target/ios/*.ipa
+          if-no-files-found: error
+      - name: Start in the simulator
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p shots
+          UDID=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/{print $2; exit}')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID"
+          ./scripts/build-ios.sh --release --run
+          sleep 30
+          xcrun simctl io "$UDID" screenshot shots/start.png
+          xcrun simctl spawn "$UDID" launchctl list | grep -i glyph | tee shots/process.txt
+          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "Glyph"' > shots/log.txt || true
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: trial-shots
+          path: shots/
