@@ -137,13 +137,14 @@ class PublicationTests(unittest.TestCase):
 
     def test_app_inventory_includes_every_installer_and_android(self):
         names = publisher.expected_assets('apps', '0.8.0')
-        self.assertEqual(len(names), 16)
+        self.assertEqual(len(names), 17)
         self.assertIn('glyph-0.8.0-linux-x64.AppImage', names)
         self.assertIn('glyph-0.8.0-linux-arm64.AppImage', names)
         self.assertIn('glyph-0.8.0-android.apk', names)
         self.assertIn('glyph-0.8.0-android-hyperos.apk', names)
         self.assertIn('glyph-0.8.0-android-originos.apk', names)
         self.assertIn('glyph-0.8.0-wearos.apk', names)
+        self.assertIn('glyph-0.8.0-ios.ipa', names)
         self.assertIn('glyph-0.8.0-play-aab.zip', names)
         self.assertIn('glyph-0.8.0-windows-x64-setup.exe', names)
         self.assertTrue(all('0.8.0' in name for name in names))
@@ -166,7 +167,8 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(release_targets.classify_paths(['crates/glyph-tauri/src/main.rs']), {'desktop'})
         self.assertEqual(release_targets.classify_paths(['.github/workflows/release-build.yml']), {'desktop'})
         self.assertEqual(release_targets.classify_paths(['mobile/android/app/src/MainActivity.java']), {'android'})
-        self.assertEqual(release_targets.classify_paths(['glyph-ui/src/App.svelte']), {'desktop', 'android'})
+        self.assertEqual(release_targets.classify_paths(['mobile/ios/Glyph/AppDelegate.swift']), {'ios'})
+        self.assertEqual(release_targets.classify_paths(['glyph-ui/src/App.svelte']), {'desktop', 'android', 'ios'})
         self.assertEqual(release_targets.classify_paths(['CHANGELOG.md', 'Cargo.toml'], False, False), set())
         self.assertFalse(release_targets.diff_has_non_version_changes(
             '@@ -5 +5 @@\n-version = "0.17.4"\n+version = "0.17.5"\n'

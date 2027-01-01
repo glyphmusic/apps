@@ -89,3 +89,19 @@ jobs:
           npm --prefix glyph-ui run build
       - name: Check Tauri app
         run: cargo check -p glyph-tauri
+
+  # The iOS shell is a WKWebView app around the same Rust core as Android.
+  check-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check the iOS Rust shell
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        run: cargo check -p glyph-ios --target aarch64-apple-ios-sim

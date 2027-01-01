@@ -1,0 +1,58 @@
+# iPhone and iPad IPA for a release tag: built unsigned so people can
+# sideload it with AltStore, Sideloadly or a similar tool. The IPA is
+# attached as an artifact; only release.yml publishes the complete signed
+# release.
+name: iOS
+
+on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: false, default: "" }
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release tag, e.g. v0.5.0", type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-ios
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: glyph-ui/package-lock.json
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build the UI
+        run: |
+          npm --prefix glyph-ui ci
+          npm --prefix glyph-ui run build
+      - name: Build the IPA
+        run: |
+          chmod +x scripts/build-ios.sh
+          ./scripts/build-ios.sh --device
+      - name: Collect the IPA
+        run: |
+          TAG="${{ inputs.tag }}"
+          VERSION="${TAG#v}"
+          mkdir -p release-assets
+          cp "target/ios/glyph-${VERSION}-ios.ipa" "release-assets/glyph-${VERSION}-ios.ipa"
+          (cd release-assets && shasum -a 256 "glyph-${VERSION}-ios.ipa" | awk '{print $1 "  " $2}' > "glyph-${VERSION}-ios.ipa.sha256")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-ios
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0

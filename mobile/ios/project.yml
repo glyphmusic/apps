@@ -1,0 +1,88 @@
+name: Glyph
+options:
+  bundleIdPrefix: com.glyphmusic
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  xcodeVersion: "16.0"
+settings:
+  base:
+    MARKETING_VERSION: "0.21.5"
+    CURRENT_PROJECT_VERSION: "215"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    CLANG_ENABLE_MODULES: YES
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    EXCLUDED_ARCHS: x86_64
+targets:
+  Glyph:
+    type: application
+    platform: iOS
+    sources:
+      - path: Glyph
+        excludes:
+          - ui/**
+          - "*.a"
+      - path: Glyph/ui
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.glyphmusic.glyph
+        PRODUCT_NAME: Glyph
+        INFOPLIST_FILE: Glyph/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: Glyph/Glyph-Bridging-Header.h
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_BITCODE: NO
+        OTHER_LDFLAGS:
+          - -lc++
+          - -liconv
+          - -lresolv
+          - -framework
+          - Security
+          - -framework
+          - AudioToolbox
+          - -framework
+          - AVFoundation
+          - -framework
+          - MediaPlayer
+          - -framework
+          - WebKit
+          - -framework
+          - UIKit
+          - -framework
+          - Foundation
+          - -framework
+          - CoreAudio
+          - -framework
+          - CoreMedia
+          - -framework
+          - CFNetwork
+          - -framework
+          - SystemConfiguration
+          - -framework
+          - UserNotifications
+          - -framework
+          - UniformTypeIdentifiers
+          - -framework
+          - Photos
+        LIBRARY_SEARCH_PATHS:
+          - $(SRCROOT)/lib/$(PLATFORM_NAME)
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/Glyph
+    dependencies: []
+    preBuildScripts:
+      - name: Link Glyph Rust library
+        script: |
+          LIB="$SRCROOT/lib/${PLATFORM_NAME}/libglyph_ios.a"
+          if [ ! -f "$LIB" ]; then
+            echo "error: missing $LIB. Run scripts/build-ios.sh first."
+            exit 1
+          fi
+        basedOnDependencyAnalysis: false

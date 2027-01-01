@@ -469,6 +469,9 @@ impl PlayerController {
                     .collect()
             })
             .unwrap_or_default();
+        // Android lists every audio port, including the earpiece. iOS reports
+        // the outputs Core Audio actually uses, and those names are often
+        // classified as Other, so the phone filter would hide the speaker.
         pick_outputs(all, cfg!(target_os = "android"))
     }
 

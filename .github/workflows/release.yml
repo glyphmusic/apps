@@ -1,5 +1,5 @@
 # On tag v*: detect which apps changed since the previous release tag
-# (desktop, android, wearos), build only those targets, and attach archives,
+# (desktop, android, wearos, ios), build only those targets, and attach archives,
 # installable apps + SHA256SUMS.txt to the GitHub release. The in-app updater
 # (glyph-core/src/updater.rs) relies on the asset names
 # `glyph-{version}-{target}.zip|.tar.gz` and exact manifest filenames.
@@ -15,7 +15,7 @@ on:
         type: string
         required: true
       targets:
-        description: "Targets to build: auto, all, or comma-separated (desktop,android,wearos)"
+        description: "Targets to build: auto, all, or comma-separated (desktop,android,wearos,ios)"
         type: string
         required: false
         default: "auto"
@@ -38,6 +38,7 @@ jobs:
       desktop: ${{ steps.plan.outputs.desktop }}
       android: ${{ steps.plan.outputs.android }}
       wearos: ${{ steps.plan.outputs.wearos }}
+      ios: ${{ steps.plan.outputs.ios }}
       targets: ${{ steps.plan.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
@@ -109,6 +110,13 @@ jobs:
       tag: ${{ needs.detect.outputs.tag }}
     secrets: inherit
 
+  ios:
+    needs: detect
+    if: needs.detect.outputs.ios == 'true'
+    uses: ./.github/workflows/ios.yml
+    with:
+      tag: ${{ needs.detect.outputs.tag }}
+
   play:
     needs: [detect, android, wearos]
     if: >-
@@ -147,7 +155,7 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: [detect, build, stream-deck, android, wearos, play]
+    needs: [detect, build, stream-deck, android, wearos, ios, play]
     if: >-
       !cancelled() &&
       (needs.play.result == 'success' || needs.play.result == 'skipped') &&
@@ -155,7 +163,8 @@ jobs:
       (needs.build.result == 'success' || needs.build.result == 'skipped') &&
       (needs.stream-deck.result == 'success' || needs.stream-deck.result == 'skipped') &&
       (needs.android.result == 'success' || needs.android.result == 'skipped') &&
-      (needs.wearos.result == 'success' || needs.wearos.result == 'skipped')
+      (needs.wearos.result == 'success' || needs.wearos.result == 'skipped') &&
+      (needs.ios.result == 'success' || needs.ios.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write

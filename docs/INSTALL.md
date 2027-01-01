@@ -13,6 +13,7 @@ Replace `<version>` with the release number.
 | Linux ARM64 | `glyph-<version>-linux-arm64.deb` / `.rpm` / `.AppImage` | `glyph-<version>-aarch64-unknown-linux-gnu.tar.gz` |
 | Android (preview) | `glyph-<version>-android.apk` | |
 | Wear OS | `glyph-<version>-wearos.apk` | |
+| iPhone and iPad (preview) | `glyph-<version>-ios.ipa` | |
 
 ## Platform notes
 
@@ -20,6 +21,7 @@ Replace `<version>` with the release number.
 - **macOS**. Open the disk image and drag Glyph into Applications. If macOS blocks the first launch because the app is not notarized, go to System Settings > Privacy & Security > Open Anyway.
 - **Linux**. Install the package with your package manager, for example `sudo apt install ./glyph-<version>-linux-x64.deb` or `sudo dnf install ./glyph-<version>-linux-x64.rpm`. To run the AppImage without installing, make it executable with `chmod +x` first. It updates in place.
 - **Android**. Releases may also include APKs with the suffix `-hyperos` or `-originos` for those systems.
+- **iPhone and iPad**. Download the IPA and install it with a sideload tool such as AltStore or Sideloadly, using your Apple ID. Glyph is not in the App Store. After install, open Settings, General, VPN & Device Management and trust the developer profile if iOS asks. The Web App on the Home Screen remains available if you prefer the browser.
 
 ## Verify a download
 

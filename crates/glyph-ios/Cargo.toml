@@ -1,0 +1,28 @@
+[package]
+name = "glyph-ios"
+description = "iOS shell: runs the Glyph core/audio backend inside a WKWebView app."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "glyph_ios"
+crate-type = ["staticlib", "lib"]
+
+[target.'cfg(target_os = "ios")'.dependencies]
+glyph-errors.workspace = true
+glyph-app.workspace = true
+glyph-protocol.workspace = true
+glyph-core.workspace = true
+glyph-audio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+futures.workspace = true
+flume.workspace = true
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+tracing = { workspace = true, features = ["log"] }
+tracing-subscriber = { version = "0.3", features = ["fmt"] }

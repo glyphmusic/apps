@@ -62,7 +62,9 @@ The script rejects linked directories and paths outside this checkout's target d
 | `crates/glyph-tauri/` | The Tauri desktop shell (binary `glyph`) |
 | `crates/glyph-app/` | Shared commands and application state |
 | `crates/glyph-android/` | Android bridge |
-| `glyph-ui/` | The Svelte frontend shared across desktop, web, and Android |
+| `crates/glyph-ios/` | iOS bridge |
+| `mobile/ios/` | iPhone and iPad WKWebView app |
+| `glyph-ui/` | The Svelte frontend shared across desktop, web, Android and iOS |
 | `crates/glyph-core` | Providers, search, library, config, sync |
 | `crates/glyph-audio` | Playback engine, crossfade, equalizer, loudness |
 | `crates/glyph-protocol` | Types shared with the server |

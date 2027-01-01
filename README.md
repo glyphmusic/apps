@@ -1,6 +1,6 @@
 # Glyph
 
-Glyph is a music player for Windows, macOS, Linux and Android. Search across music
+Glyph is a music player for Windows, macOS, Linux, Android, iPhone and iPad. Search across music
 services in one place, build playlists and follow the lyrics as you listen.
 
 **[Download Glyph](https://glyph.my/download)** · [Installation guide](docs/INSTALL.md) · [What's new](CHANGELOG.md)

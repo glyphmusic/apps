@@ -295,7 +295,7 @@ impl Engine {
             // dynamic xrun buffer tuning and lets AAudio use its full capacity
             // and native burst size, whereas Fixed(2048) caps capacity at 4096
             // frames and disables dynamic tuning.
-            use_default_buffer: cfg!(target_os = "android"),
+            use_default_buffer: cfg!(any(target_os = "android", target_os = "ios")),
             device_lost: Arc::new(AtomicBool::new(false)),
             player: None,
             cur: None,
@@ -471,7 +471,7 @@ impl Engine {
             Cmd::OutputDevice(name) => {
                 if self.out_device != name {
                     self.out_device = name;
-                    self.use_default_buffer = cfg!(target_os = "android");
+                    self.use_default_buffer = cfg!(any(target_os = "android", target_os = "ios"));
                     self.reopen_device();
                 }
             }

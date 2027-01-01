@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-APP_TARGETS = {'desktop', 'android', 'wearos'}
+APP_TARGETS = {'desktop', 'android', 'wearos', 'ios'}
 
 
 def parse_app_targets(raw):
@@ -41,6 +41,8 @@ def platform_assets(version, platform):
         return {prefix + 'wearos.apk'}
     if platform == 'android':
         return {prefix + 'android' + suffix + '.apk' for suffix in ('', '-hyperos', '-originos')}
+    if platform == 'ios':
+        return {prefix + 'ios.ipa'}
     installer = DESKTOP[platform]
     if installer.startswith('windows'):
         return {prefix + platform + '.zip', prefix + installer + '-setup.exe'}

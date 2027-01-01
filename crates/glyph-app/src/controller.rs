@@ -243,7 +243,7 @@ impl Core {
         // A phone picks its output (speaker / Bluetooth) for now only: a new
         // start follows Android again, so yesterday's "phone speaker" does
         // not keep music off the Bluetooth box connected today.
-        if cfg!(target_os = "android") {
+        if cfg!(any(target_os = "android", target_os = "ios")) {
             config.audio.output_device = None;
         }
         let library = Library::load().unwrap_or_else(|e| {
