@@ -101,6 +101,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Check the iOS Rust shell
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "16.0"
