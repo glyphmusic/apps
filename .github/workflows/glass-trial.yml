@@ -1,0 +1,51 @@
+# Temporary: looks at the system glass on iOS and macOS.
+name: Glass trial
+on:
+  push:
+    branches: [claude/zen-dijkstra-kjupd5]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm --prefix glyph-ui ci && npm --prefix glyph-ui run build
+      - name: Probe
+        run: |
+          set -x
+          sw_vers; xcodebuild -version
+          mkdir -p web shots && python3 scripts/glass-trial/make.py web
+          grep -o "apple-visual-effect[^;}]*" web/app.css | sort | uniq -c
+          swiftc -o mac scripts/glass-trial/main.swift
+          ./mac "$PWD/web/probe.html" 2> shots/mac.txt &
+          sleep 12; screencapture -x shots/mac.png || true
+          mkdir -p P.app && cp -R web P.app/web
+          xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios16.0-simulator -o P.app/P scripts/glass-trial/main.swift
+          /usr/libexec/PlistBuddy -c "Add CFBundleIdentifier string t.probe" -c "Add CFBundleExecutable string P" -c "Add CFBundleVersion string 1" -c "Add CFBundleShortVersionString string 1" -c "Add UILaunchScreen dict" P.app/Info.plist
+          xcrun simctl list devices available | tee shots/devices.txt
+          UDID=$(grep -E "iPhone" shots/devices.txt | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID"
+          xcrun simctl install "$UDID" P.app
+          xcrun simctl launch --stderr="$PWD/shots/ios.txt" "$UDID" t.probe
+          sleep 20; xcrun simctl io "$UDID" screenshot shots/ios.png
+          cat shots/*.txt | grep PROBE
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: glass-shots, path: shots/ }
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: aarch64-apple-ios-sim }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm --prefix glyph-ui ci && npm --prefix glyph-ui run build
+      - run: cargo check -p glyph-tauri
+      - if: ${{ !cancelled() }}
+        run: sh scripts/build-ios.sh --check
